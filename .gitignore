@@ -10,5 +10,9 @@ Data/
 News_digest_vault/*
 !News_digest_vault/.gitkeep
 
+# debug logi runov -- terminal output, oseben; folder ostane v repo
+Debug/*
+!Debug/.gitkeep
+
 # ce kdaj ustvaris config.yaml -- vanj gre pravi email/API kljuc
 config.yaml

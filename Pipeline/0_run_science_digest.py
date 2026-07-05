@@ -94,8 +94,6 @@ def main():
     ap.add_argument("--top", type=int, default=10, help="Koliko člankov v digest (privzeto 10).")
     ap.add_argument("--skip-feedback", action="store_true",
                     help="Preskoči korak [0] (harvest feedback).")
-    ap.add_argument("--debug", action="store_true",
-                    help="Shrani celoten izpis terminala v logs/run_DATUM_URA.txt.")
     args = ap.parse_args()
 
     py = sys.executable
@@ -104,16 +102,14 @@ def main():
     base = PROJECT_ROOT
 
     # --- Debug log: podvoji celoten izpis (ta orkestrator + vsi koraki) v datoteko.
-    logf = None
-    if args.debug:
-        logs_dir = base / "logs"
-        logs_dir.mkdir(parents=True, exist_ok=True)
-        stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M%S")
-        log_path = logs_dir / f"run_{stamp}.txt"
-        logf = open(log_path, "w", encoding="utf-8")
-        sys.stdout = _Tee(sys.__stdout__, logf)
-        sys.stderr = _Tee(sys.__stderr__, logf)
-        print(f"[debug] izpis se shranjuje v {log_path}")
+    #     Tee piše sproti, zato se log ohrani tudi če pipeline pade na sredini.
+    debug_dir = base / "Debug"
+    debug_dir.mkdir(parents=True, exist_ok=True)
+    log_path = debug_dir / f"debug_{date}.txt"
+    logf = open(log_path, "w", encoding="utf-8")
+    sys.stdout = _Tee(sys.__stdout__, logf)
+    sys.stderr = _Tee(sys.__stderr__, logf)
+    print(f"[debug] izpis se shranjuje v {log_path}")
 
     # Vmesne datoteke (kandidati/ocene/izbor) so tudi podatki -> v Data/.
     data_dir = base / "Data"
