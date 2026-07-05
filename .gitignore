@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+
+# tvoji osebni podatki -- preference, zgodovina, vmesne datoteke runov
+Data/
+!Data/categories.yaml
+!Data/preferences.example.yaml
+
+# cel vault -- osebna vsebina, v repo gre samo prazen folder
+News_digest_vault/*
+!News_digest_vault/.gitkeep
+
+# ce kdaj ustvaris config.yaml -- vanj gre pravi email/API kljuc
+config.yaml
