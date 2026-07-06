@@ -94,6 +94,11 @@ def main():
     ap.add_argument("--top", type=int, default=10, help="Koliko člankov v digest (privzeto 10).")
     ap.add_argument("--skip-feedback", action="store_true",
                     help="Preskoči korak [0] (harvest feedback).")
+    ap.add_argument("--send-mail", action="store_true",
+                    help="V koraku [5] pošlji digest po e-pošti (Gmail SMTP; "
+                         "rabi GMAIL_APP_PASSWORD + Data/mailing_list.yaml).")
+    ap.add_argument("--no-cleanup", action="store_true",
+                    help="V koraku [5] NE briši vmesnih datotek (candidates/rated/selected).")
     args = ap.parse_args()
 
     py = sys.executable
@@ -102,7 +107,7 @@ def main():
     base = PROJECT_ROOT
 
     # --- Debug log: podvoji celoten izpis (ta orkestrator + vsi koraki) v datoteko.
-    #     Tee piše sproti, zato se log ohrani tudi če pipeline pade na sredini.
+    #     Vedno vklopljeno; Tee piše sproti, zato se log ohrani tudi ob padcu.
     debug_dir = base / "Debug"
     debug_dir.mkdir(parents=True, exist_ok=True)
     log_path = debug_dir / f"debug_{date}.txt"
@@ -165,6 +170,17 @@ def main():
          base)
 
     digest = base / "News_digest_vault" / f"{date}-digest.md"
+
+    # --- [5] Cleanup (+ opc. mail) -- obreže spomin, pobriše vmesne datoteke - #
+    #     Ne sme ustaviti pipeline-a: digest je že zapisan (required=False).
+    cmd5 = [py, script("5_cleanup.py"), "--date", date]
+    if args.send_mail:
+        cmd5.append("--send-mail")
+    if args.no_cleanup:
+        cmd5.append("--no-cleanup")
+    step("[5] CLEANUP  (obreži spomin, pobriši vmesne datoteke, opc. mail)",
+         cmd5, base, required=False)
+
     print(f"\n{'=' * 70}")
     print(f"== GOTOVO. Digest zapisan v {digest}")
     print("   Med branjem v Obsidianu vpiši 'Ocena:' k člankom -- naslednji run jih pobere.")

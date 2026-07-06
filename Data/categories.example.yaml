@@ -1,0 +1,71 @@
+# PREDLOGA -- kopiraj v categories.yaml (rate_articles.py bere categories.yaml).
+# Definicije kategorij za rating (korak 2, rate_articles.py -> build_system).
+# Preslikava:  <ime>: <definicija>
+#
+# Imena morajo biti IDENTICNA kljucem v preferences.yaml.
+# Definicija gre dobesedno v Sonnetov prompt -- naj bo jedrnata in razmejevalna
+# (kaj JE in kaj NI v kategoriji), da so ocene konsistentne.
+
+genomics_genetics: >-
+  Genomika in genetika (neklinicni fokus): sekvenciranje in sestavljanje
+  genomov, populacijska in statisticna genetika, GWAS, genetske variante,
+  geni in njihova regulacija.
+
+clinical_medical_genetics: >-
+  Klinicna in medicinska genetika: povezava varianta-bolezen, genetska
+  diagnostika, dedne bolezni, genetsko svetovanje, farmakogenomika ter
+  epigenetika pri boleznih (metilacija, imprinting, kromatinske spremembe).
+
+molecular_biology_biochemistry: >-
+  Molekularna biologija in biokemija: molekularni mehanizmi, proteini in
+  encimi, metabolne poti, odnos struktura-funkcija, celicna signalizacija.
+
+bioinformatics_comp_methods: >-
+  Bioinformatika in racunske metode: analiticni pipelines, algoritmi za
+  sekvence in strukture, programska orodja, podatkovne baze, obdelava omics
+  podatkov.
+
+machine_learning_ai: >-
+  Strojno ucenje in umetna inteligenca: modeli, arhitekture in algoritmi
+  (tudi izven biologije) ter njihova uporaba v biologiji (napovedovanje
+  struktur, generativni modeli ipd.).
+
+cancer_oncology: >-
+  Rak in onkologija: tumorska biologija, onkogeni in tumor-supresorji,
+  mikrookolje tumorja, terapije in diagnostika raka.
+
+evolutionary_biology: >-
+  Evolucijska biologija: filogenetika, naravna selekcija, primerjalna in
+  populacijska genomika, izvor in razvoj lastnosti.
+
+medicine_clinical_research: >-
+  Medicina in klinicne raziskave (sirse od genetike): klinicna preskusanja,
+  terapevtiki, patofiziologija bolezni, zdravljenje in izidi pri bolnikih.
+
+health_aging_longevity: >-
+  Zdravje, staranje in dolgozivost: mehanizmi staranja, presnovno zdravje,
+  preventiva, intervencije za podaljsanje zdravih let (senescenca, kaloricna
+  omejitev ipd.).
+
+lab_methods_techniques: >-
+  Laboratorijske metode in tehnike: urejanje genoma (CRISPR), nove sekvencne
+  platforme, razvoj testov/assayev, eksperimentalni protokoli in
+  instrumentacija.
+
+structural_biology_biophysics: >-
+  Strukturna biologija in biofizika: 3D strukture (krio-EM, kristalografija,
+  NMR), zvijanje proteinov, molekularna dinamika, biofizikalne meritve.
+
+drug_discovery_pharmacology: >-
+  Odkrivanje zdravil in farmakologija: identifikacija tarc, nacrtovanje in
+  optimizacija ucinkovin, mehanizmi delovanja, farmakodinamika in
+  farmakokinetika.
+
+immunology_microbiome: >-
+  Imunologija in mikrobiom: imunski sistem in imunski odziv, imunoterapija,
+  cepiva, mikrobiom, mikrobiologija in interakcije gostitelj-patogen.
+
+single_cell_omics: >-
+  Enocelicne metode in omika: single-cell in prostorsko (spatial)
+  sekvenciranje (npr. scRNA-seq), transkriptomika, proteomika in
+  metabolomika na ravni posameznih celic.

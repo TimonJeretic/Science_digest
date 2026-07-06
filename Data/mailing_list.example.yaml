@@ -1,0 +1,13 @@
+# PREDLOGA -- kopiraj v mailing_list.yaml in vnesi svoje podatke.
+# Uporablja jo korak [5] (5_cleanup.py --send-mail) za pošiljanje digesta.
+#
+# POMEMBNO: App password NE sodi sem in NE v git! Gre v okoljsko spremenljivko:
+#   set GMAIL_APP_PASSWORD=xxxxxxxxxxxxxxxx
+# (Google račun -> vklopi 2-Step Verification -> ustvari 16-znakovni App Password.)
+
+# Pošiljatelj -- tvoj Gmail naslov (iz njega se pošlje in z njim se prijavi v SMTP).
+sender: youremail@gmail.com
+
+# Prejemniki -- komu naj pošlje digest (lahko tudi samemu sebi).
+recipients:
+  - youremail@gmail.com

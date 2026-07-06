@@ -1,10 +1,13 @@
 __pycache__/
 *.pyc
 
-# tvoji osebni podatki -- preference, zgodovina, vmesne datoteke runov
-Data/
-!Data/categories.yaml
+# tvoji osebni podatki -- prave preference/kategorije/mailing list, zgodovina,
+# vmesne datoteke runov. V git gredo samo *.example.yaml predloge.
+# Opomba: 'Data/*' (ne 'Data/'), sicer git ne pogleda v mapo in ! izjeme ne delujejo.
+Data/*
+!Data/categories.example.yaml
 !Data/preferences.example.yaml
+!Data/mailing_list.example.yaml
 
 # cel vault -- osebna vsebina, v repo gre samo prazen folder
 News_digest_vault/*

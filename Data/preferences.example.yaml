@@ -1,0 +1,12 @@
+# PREDLOGA -- kopiraj v preferences.yaml in izpolni s svojimi kategorijami/utezmi.
+# Ploska preslikava:  <tema>: <vrednost>   (float, clamp +-10).
+#
+# Imena tem morajo biti IDENTICNA kljucem v categories.yaml (definicije so tam;
+# rate_articles.py jih uporabi v promptu). Vrednosti so ZACETNA semena po tvojih
+# interesih -- update_preferences.py jih naprej uci iz feedbacka.
+
+kategorija_1: 8.0
+kategorija_2: 8.0
+kategorija_3: 6.0
+kategorija_4: 4.0
+kategorija_5: 0.0

@@ -10,7 +10,7 @@ Avtomatiziran znanstveni digest: vsakih ~7 dni pregleda novice zadnjih 7 dni na 
 - **Cilj = (a) selekcija (ranking po preferencah) + (b) celostna sinteza čez izbor.** NE obnova posameznega članka. Abstracti gredo v vault dobesedno; dodana vrednost je izbor + sinteza.
 
 ## Organizacija
-- `Pipeline/` — vse skripte (oštevilčene `0_`–`4_` + `harvest_feedback.py`, `update_preferences.py`).
+- `Pipeline/` — vse skripte (oštevilčene `0_`–`5_` + `harvest_feedback.py`, `update_preferences.py`).
 - `Data/` — vse stanje + vmesne datoteke (yaml/json; `candidates_/rated_/selected_*`).
 - `News_digest_vault/` — Obsidian vault (digesti).
 - **Skripte poganjaj iz korena projekta.** Skripte se med sabo kličejo po absolutni poti (`__file__`), stanje pa berejo/pišejo v `Data/` relativno na cwd.
@@ -25,6 +25,7 @@ Vsak članek nosi **vektor ocen** (0..10 po kategorijah); uporabnik nosi **prefe
 [2] RATING            (Sonnet, 2_rate_articles.py)       ── vsakemu vektor ocen 0..10 po kategorijah (en API klic)
 [3] RANKING           (3_article_selection.py, brez LLM) ── MRSD članek↔preference → top ~10
 [4] SINTEZA + VAULT    (Sonnet, 4_synthesize_digest.py)  ── 500–800 besed sinteze + abstracti/DOI dobesedno (Python) → vault
+[5] CLEANUP           (5_cleanup.py, brez LLM)          ── obreže seen_history na 200, pobriše vmesne datoteke, opc. mail digesta
 [branje] uporabnik v Obsidianu vpiše `Ocena:` k člankom → pobere korak [0] naslednjič
 ```
 
@@ -36,9 +37,12 @@ Vsak članek nosi **vektor ocen** (0..10 po kategorijah); uporabnik nosi **prefe
 **State fajli (trajni, vsi v `Data/`):**
 - `categories.yaml` — `{ime: definicija}` za 14 kategorij; definicije gredo v rating prompt. Imena morajo biti identična ključem v `preferences.yaml`.
 - `preferences.yaml` — preferenčni vektor: ploska mapa `{kategorija: utež}` (float, clamp ±10). Uči ga `update_preferences.py`.
-- `seen_history.json` — spomin pokazanih člankov (zadnjih ~30 dni), da se ne ponavljajo.
+- `seen_history.json` — spomin pokazanih člankov (zadnjih ~30 dni), da se ne ponavljajo. Piše ga korak [1] (vseh ~25), korak [5] ga obreže na zadnjih 200 (rolling window).
+- `mailing_list.yaml` — pošiljatelj (`sender`, tvoj Gmail) + `recipients` za korak [5] `--send-mail`. **App password NI tu** — v env `GMAIL_APP_PASSWORD`.
 - `feedback_state.json` — obdelani digesti (idempotenca feedbacka).
 - `config.yaml` — *opcijsko*; prepiše privzetke v `1_search_articles.py` (teme/keywords, `days_back`, `max_candidates`, `email`, `ncbi_api_key`, `history_*`).
+
+**Git:** cel `Data/` je gitignoriran (`Data/*`) razen predlog `*.example.yaml` (`categories`, `preferences`, `mailing_list`). Pravi fajli (vključno z `categories.yaml`) so lokalni; ob kloniranju kopiraj primerke. Debug logi (`Debug/debug_YYYY-MM-DD.txt`) so tudi skriti.
 
 ## Koraki (status + zagon)
 
@@ -51,6 +55,10 @@ Vsak članek nosi **vektor ocen** (0..10 po kategorijah); uporabnik nosi **prefe
 **[3] `3_article_selection.py`** ✅ deluje (čista matematika). `MRSD = sqrt(mean_t((A[t]−P[t])²))` čez unijo tem (manjkajoča = 0); manjši = boljše. Izbere top M (privzeto 10), doda `mrsd`. — `python Pipeline/3_article_selection.py Data/rated_*.jsonl --top 10` (dep: `pyyaml`)
 
 **[4] `4_synthesize_digest.py`** ⚠️ napisano in syntax-preverjeno, **še ne v živo z LLM**. Sonnet (en klic, `thinking=adaptive`, effort low) prebere naslove+abstracte (≤2000 zn.) → 500–800 besed celostne sinteze. Preostanek dokumenta (naslov, meta, **viden Vektor**, prazna **Ocena**, cel abstract, DOI/vir) sestavi **Python** (0 tokenov). Vault: `News_digest_vault/YYYY-MM-DD-digest.md`. — `set ANTHROPIC_API_KEY=…` → `python Pipeline/4_synthesize_digest.py --in Data/selected_YYYY-MM-DD.json` (dep: `anthropic`)
+
+**[5] `5_cleanup.py`** ✅ deluje (Python, brez LLM). Teče na koncu (orkestrator `required=False`, da ne pade digest). Tri neodvisne naloge: (A) **spomin** — obreže `Data/seen_history.json` na zadnjih `--max-history` (privzeto 200) zapisov; novo zapisovanje opravi korak [1], tu le odvržemo najstarejše; (B) **mail** — opc. `--send-mail`: pošlje `News_digest_vault/DATE-digest.md` kot prilogo prek Gmail SMTP (`smtplib`, App Password iz env `GMAIL_APP_PASSWORD`, prejemniki iz `Data/mailing_list.yaml`); brez gesla graciozno preskoči; (C) **cleanup** — pobriše `candidates_/rated_/selected_DATE` (razen `--no-cleanup`). — `python Pipeline/5_cleanup.py --date YYYY-MM-DD [--send-mail]` (dep: `pyyaml` za mail). Orkestrator ga sproži samodejno; zastavici `--send-mail`/`--no-cleanup` se preneseta iz `0_run_science_digest.py`.
+
+**Debug log** ✅ — orkestrator vedno (Tee, sproti) podvoji celoten izpis v `Debug/debug_YYYY-MM-DD.txt` (preživi tudi padec sredi runa).
 
 **Learning nudge — `update_preferences.py`** ✅ deluje. `P[t] += α·(r/10)·(A[t]−P[t])`, α=0.1, clamp ±10. Vhod: seznam `{"vector": A, "rating": r}`, r∈[−10,10]. (Opomba: ker množi z `(A−P)`, negativna ocena potiska P *stran* od A — dislike članka z nizkim A[t] to kategorijo rahlo dvigne.)
 
