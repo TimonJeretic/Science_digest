@@ -15,7 +15,7 @@ Naredi coarse filter (brez LLM, brez kreditov):
   - odvrze clanke brez abstracta
   - odvrze corrections / errata / retractions / editorials
   - odvrze off-topic (nic zadetka na search_terms)
-  - grobo oceni: score = naslov_hits*3 + abstract_hits*1 + recency + journal_bonus
+  - grobo oceni: score = naslov_hits*3 + abstract_hits*1 + journal_bonus (brez recency)
   - deduplicira po DOI, s fallbackom na normaliziran naslov
   - vzame top MAX_CANDIDATES in zapise v candidates_YYYY-MM-DD.jsonl
 
@@ -161,16 +161,6 @@ def first_author(authors: str) -> str:
     parts = re.split(r"[;,]", authors)
     lead = parts[0].strip()
     return f"{lead} et al." if len(parts) > 1 else lead
-
-
-def recency_bonus(pub_date: dt.date, days_back: int) -> int:
-    """Bonus: novejsi clanek = vec tock (0..days_back+1).
-
-    'age' clampamo na >=0: PubMed lahko vrne prihodnji print-datum (ahead-of-print),
-    kar bi brez tega dalo napihnjen bonus > danasnjega clanka.
-    """
-    age = max(0, (dt.date.today() - pub_date).days)
-    return max(0, days_back - age + 1)
 
 
 # --------------------------------------------------------------------------- #
@@ -381,9 +371,8 @@ def score_and_tag(art: dict, cfg: dict) -> bool:
         return False
     jb = journal_bonus(art.get("journal", ""), cfg.get("_journal_pairs", []))
     art["journal_bonus"] = jb
-    art["coarse_score"] = (
-        t_hits * 3 + a_hits + recency_bonus(art["_pub_date"], cfg["days_back"]) + jb
-    )
+    # Recency ne prispeva (znotraj 14-dnevnega okna je vseeno); revija ostane tie-breaker.
+    art["coarse_score"] = t_hits * 3 + a_hits + jb
     art["matched_topics"] = sorted(t_topics | a_topics)
     return True
 
