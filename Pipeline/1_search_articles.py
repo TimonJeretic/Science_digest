@@ -6,20 +6,28 @@ Zajame znanstvene novice iz zadnjih N dni iz dveh virov:
   1. PubMed (NCBI E-utilities)  -- objavljeni clanki (vkljucno z Nature druzino)
   2. bioRxiv                    -- bio/genetika preprinti
 
+Coarse filter je namenoma SIROK -- fino relevanco naredi embedding (korak 2).
+Search-termini in revije so podatki v yaml-ih, ne v tej skripti:
+  - kljucne besede = 'search_terms' POZITIVNIH kategorij iz Data/categories.yaml
+  - revije = tier-lista z bonusom iz Data/journals.yaml (tie-breaker)
+
 Naredi coarse filter (brez LLM, brez kreditov):
   - odvrze clanke brez abstracta
   - odvrze corrections / errata / retractions / editorials
-  - odvrze off-topic (nic zadetka na kljucne besede iz config.yaml)
-  - grobo oceni: score = naslov_hits*3 + abstract_hits*1 + recency_bonus
+  - odvrze off-topic (nic zadetka na search_terms)
+  - grobo oceni: score = naslov_hits*3 + abstract_hits*1 + recency + journal_bonus
   - deduplicira po DOI, s fallbackom na normaliziran naslov
   - vzame top MAX_CANDIDATES in zapise v candidates_YYYY-MM-DD.jsonl
 
+Nastavljivi parametri (dnevi, kvote, ncbi_api_key ...) so IZKLJUCNO v
+Data/config.yaml -- skripta ne nosi privzetkov. Poti do yaml-ov so strukturne
+konstante spodaj.
+
 Zagon:
     python 1_search_articles.py
-    python 1_search_articles.py --days 3 --max 25 --email tvoj@email.com
+    python 1_search_articles.py --email tvoj@email.com
 
 Odvisnosti:  pip install requests pyyaml
-(pyyaml je opcijski -- brez njega uporabi vgrajene privzetke)
 """
 
 import argparse
@@ -32,43 +40,16 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import requests
-
-try:
-    import yaml  # opcijsko: za config.yaml
-except ImportError:
-    yaml = None
+import yaml
 
 
 # --------------------------------------------------------------------------- #
-#  Privzeta konfiguracija (prepise jo config.yaml, ce obstaja)
+#  Strukturne poti (NISO nastavljive -- nastavljivi parametri so v config.yaml)
 # --------------------------------------------------------------------------- #
-DEFAULT_CONFIG = {
-    "days_back": 7,                     # 3-dnevna kadenca + 1 dan buffer za indexing lag
-    "max_candidates": 25,
-    "email": "youremail@example.com",   # NCBI etiketa -- nastavi na svojega
-    "ncbi_api_key": None,               # opcijsko: dvigne limit s 3 na 10 req/s
-    "history_file": "Data/seen_history.json",  # spomin pokazanih clankov (brez ponavljanja)
-    "history_days": 30,                 # koliko dni nazaj si zapomni pokazane clanke
-    # Teme -> kljucne besede. Dodajaj/spreminjaj po zelji.
-    "topics": {
-        "bioinformatics": [
-            "bioinformatics", "computational biology", "sequence analysis",
-            "genome assembly", "single-cell", "sequencing pipeline",
-        ],
-        "genetics": [
-            "genetics", "genomic", "genome-wide", "gene expression",
-            "GWAS", "variant", "mutation", "allele", "heritability",
-        ],
-        "molecular_biology": [
-            "molecular biology", "protein structure", "transcription",
-            "CRISPR", "RNA-seq", "gene regulation", "epigenetic", "proteomics",
-        ],
-        "ai_ml": [
-            "machine learning", "deep learning", "neural network",
-            "transformer", "foundation model", "language model",
-        ],
-    },
-}
+CATEGORIES_FILE = Path("Data/categories.yaml")   # {ime: {definicija, search_terms}}
+PREFERENCES_FILE = Path("Data/preferences.yaml")  # uteži kategorij (za izbor pozitivnih)
+JOURNALS_FILE = Path("Data/journals.yaml")        # tier-lista revij (tie-breaker bonus)
+HISTORY_FILE = Path("Data/seen_history.json")     # spomin pokazanih clankov (brez ponavljanja)
 
 # PubMed publication types, ki jih odvrzemo (smeti za povzemanje)
 JUNK_PUB_TYPES = {
@@ -84,17 +65,75 @@ BIORXIV = "https://api.biorxiv.org/details/biorxiv"
 #  Pomozne funkcije
 # --------------------------------------------------------------------------- #
 def load_config(path: str) -> dict:
-    """Nalozi config.yaml ce obstaja, sicer vrne privzetke."""
-    cfg = json.loads(json.dumps(DEFAULT_CONFIG))  # deep copy
+    """Edini vir nastavljivih parametrov (dnevi, kvote, email, ncbi_api_key ...).
+    Obvezen -- skripta ne nosi privzetkov."""
     p = Path(path)
-    if p.exists() and yaml is not None:
-        with open(p, "r", encoding="utf-8") as f:
-            user = yaml.safe_load(f) or {}
-        cfg.update(user)
-    elif p.exists() and yaml is None:
-        print("[opozorilo] config.yaml obstaja, a pyyaml ni namescen -- "
-              "uporabljam privzetke (pip install pyyaml).", file=sys.stderr)
-    return cfg
+    if not p.exists():
+        sys.exit(f"[napaka] ni {p} -- kopiraj Data_example/config.example.yaml.")
+    with open(p, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def load_search_topics() -> dict:
+    """Zgradi {kategorija: search_terms} iz categories.yaml, samo za POZITIVNE preference.
+
+    Vsi domenski podatki so v categories.yaml ({ime: {definicija, search_terms}}). Iscemo
+    le kategorije, ki jih uporabnik zeli (preferences.yaml > 0) -- averzij ne vlecemo v bazen.
+    Fallback: ce ni preferenc ali nic pozitivnih, vzemi vse kategorije.
+    """
+    if not CATEGORIES_FILE.exists():
+        sys.exit(f"[napaka] ni {CATEGORIES_FILE} -- kopiraj Data_example/categories.example.yaml.")
+    categories = yaml.safe_load(open(CATEGORIES_FILE, encoding="utf-8")) or {}
+
+    prefs = {}
+    if PREFERENCES_FILE.exists():
+        prefs = yaml.safe_load(open(PREFERENCES_FILE, encoding="utf-8")) or {}
+
+    # samo prave kategorije (dict z 'definicija'); preskoci npr. 'Case_studies' (few-shot seznam)
+    cat_names = [c for c, e in categories.items() if isinstance(e, dict) and "definicija" in e]
+    wanted = [c for c in cat_names if float(prefs.get(c, 0.0)) > 0]
+    if not wanted:                       # brez (pozitivnih) preferenc -> vse kategorije
+        wanted = cat_names
+
+    topics = {}
+    for c in wanted:
+        terms = (categories[c] or {}).get("search_terms") or []
+        if terms:
+            topics[c] = terms
+    if not topics:
+        sys.exit("[napaka] nobena kategorija nima 'search_terms' -- preveri categories.yaml.")
+    return topics
+
+
+def load_journal_bonus() -> list[tuple[str, int]]:
+    """Iz journals.yaml zgradi seznam (needle_lower, bonus), urejen od NAJDALJSEGA needla.
+
+    Ujemanje po podnizu z longest-match-wins (gl. journal_bonus). Vrednosti iz mape 'bonus'
+    (tier -> tocke). Brez datoteke: prazen seznam (revija ne vpliva). Zaznamke '...' odrezemo.
+    """
+    if not JOURNALS_FILE.exists():
+        return []
+    data = yaml.safe_load(open(JOURNALS_FILE, encoding="utf-8")) or {}
+    bonus_map = data.get("bonus", {})
+    tiers = data.get("tiers", {})
+    pairs: list[tuple[str, int]] = []
+    for tier, names in tiers.items():
+        b = int(bonus_map.get(tier, 0))
+        for name in (names or []):
+            needle = str(name).replace("...", "").strip().lower()
+            if needle:
+                pairs.append((needle, b))
+    pairs.sort(key=lambda p: len(p[0]), reverse=True)   # najdaljsi needle prvi
+    return pairs
+
+
+def journal_bonus(journal: str, pairs: list[tuple[str, int]]) -> int:
+    """Longest-match-wins: prvi (najdaljsi) needle, ki je podniz imena revije. Sicer 0."""
+    jl = (journal or "").lower()
+    for needle, b in pairs:            # pairs so ze urejeni po dolzini padajoce
+        if needle and needle in jl:
+            return b
+    return 0
 
 
 def normalize_title(title: str) -> str:
@@ -125,8 +164,12 @@ def first_author(authors: str) -> str:
 
 
 def recency_bonus(pub_date: dt.date, days_back: int) -> int:
-    """Bonus: novejsi clanek = vec tock (0..days_back)."""
-    age = (dt.date.today() - pub_date).days
+    """Bonus: novejsi clanek = vec tock (0..days_back+1).
+
+    'age' clampamo na >=0: PubMed lahko vrne prihodnji print-datum (ahead-of-print),
+    kar bi brez tega dalo napihnjen bonus > danasnjega clanka.
+    """
+    age = max(0, (dt.date.today() - pub_date).days)
     return max(0, days_back - age + 1)
 
 
@@ -153,7 +196,7 @@ def fetch_pubmed(cfg: dict) -> list[dict]:
     params = {
         **common, "db": "pubmed", "term": term,
         "reldate": days, "datetype": "pdat",
-        "retmax": 200, "retmode": "json",
+        "retmax": cfg["retmax"], "retmode": "json",
     }
     try:
         r = requests.get(f"{EUTILS}/esearch.fcgi", params=params, timeout=30)
@@ -167,21 +210,25 @@ def fetch_pubmed(cfg: dict) -> list[dict]:
         print("[PubMed] ni zadetkov v oknu.")
         return []
     print(f"[PubMed] najdenih {len(pmids)} PMID -> nalagam abstracte...")
-    time.sleep(delay)
 
-    # 2) efetch -> XML z abstracti (en klic, vsi PMID naenkrat)
-    params = {**common, "db": "pubmed", "id": ",".join(pmids),
-              "rettype": "abstract", "retmode": "xml"}
-    try:
-        r = requests.get(f"{EUTILS}/efetch.fcgi", params=params, timeout=60)
-        r.raise_for_status()
-        root = ET.fromstring(r.content)
-    except Exception as e:
-        print(f"[PubMed] efetch napaka: {e}", file=sys.stderr)
-        return []
+    # 2) efetch -> XML z abstracti. PMID-je posiljamo v paketih prek POST
+    #    (dolg GET URL bi presegel NCBI limit -> 414 Request-URI Too Long).
+    articles = []
+    for i in range(0, len(pmids), 200):
+        time.sleep(delay)
+        chunk = pmids[i:i + 200]
+        data = {**common, "db": "pubmed", "id": ",".join(chunk),
+                "rettype": "abstract", "retmode": "xml"}
+        try:
+            r = requests.post(f"{EUTILS}/efetch.fcgi", data=data, timeout=60)
+            r.raise_for_status()
+            articles.extend(ET.fromstring(r.content).findall(".//PubmedArticle"))
+        except Exception as e:
+            print(f"[PubMed] efetch napaka (paket {i}-{i + len(chunk)}): {e}",
+                  file=sys.stderr)
 
     out = []
-    for art in root.findall(".//PubmedArticle"):
+    for art in articles:
         pmid = art.findtext(".//PMID", default="")
         title = " ".join((art.findtext(".//ArticleTitle") or "").split())
 
@@ -212,6 +259,10 @@ def fetch_pubmed(cfg: dict) -> list[dict]:
                 if eid.get("EIdType") == "doi":
                     doi = (eid.text or "").strip().lower()
 
+        # ime revije (za journal tie-breaker); polni naslov, fallback ISO okrajsava
+        journal = (art.findtext(".//Journal/Title")
+                   or art.findtext(".//Journal/ISOAbbreviation") or "").strip()
+
         # datum
         y = art.findtext(".//PubDate/Year")
         m = art.findtext(".//PubDate/Month")
@@ -223,6 +274,7 @@ def fetch_pubmed(cfg: dict) -> list[dict]:
             "title": title,
             "authors": first_author(authors),
             "source": "pubmed",
+            "journal": journal,
             "date": pub.isoformat(),
             "doi": doi,
             "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
@@ -304,6 +356,7 @@ def fetch_biorxiv(cfg: dict) -> list[dict]:
             "title": title,
             "authors": first_author(p.get("authors", "")),
             "source": "biorxiv",
+            "journal": "bioRxiv",
             "date": pub.isoformat(),
             "doi": doi,
             "url": f"https://doi.org/{doi}" if doi else "",
@@ -326,8 +379,10 @@ def score_and_tag(art: dict, cfg: dict) -> bool:
     a_hits, a_topics = keyword_stats(art["abstract"], topics)
     if t_hits + a_hits == 0:
         return False
+    jb = journal_bonus(art.get("journal", ""), cfg.get("_journal_pairs", []))
+    art["journal_bonus"] = jb
     art["coarse_score"] = (
-        t_hits * 3 + a_hits + recency_bonus(art["_pub_date"], cfg["days_back"])
+        t_hits * 3 + a_hits + recency_bonus(art["_pub_date"], cfg["days_back"]) + jb
     )
     art["matched_topics"] = sorted(t_topics | a_topics)
     return True
@@ -349,38 +404,33 @@ def dedup(arts: list[dict]) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- #
-#  Trajen spomin: brez ponavljanja med digesti
+#  Trajen spomin: brez ponavljanja med digesti  (samo BRANJE)
 # --------------------------------------------------------------------------- #
-def load_seen(cfg: dict) -> tuple[set[str], list[dict]]:
-    """Nalozi zgodovino pokazanih clankov; pobrise starejse od history_days.
-    Vrne (mnozica_kljucev, ocisceni_seznam_zapisov)."""
-    p = Path(cfg["history_file"])
-    if not p.exists():
-        return set(), []
+#  Ta korak v seen_history NE pise -- to naredi korak [2] (2_embed_filter.py),
+#  ki vanj zabelezi le izbranih 30 (kar je res slo naprej). Tu memory samo
+#  beremo, da ze obdelanih clankov ne ponovimo; ne-izbrani kandidati tako v
+#  14-dnevnem oknu dobijo "drugo sanso".
+# --------------------------------------------------------------------------- #
+def load_seen(cfg: dict) -> set[str]:
+    """Nalozi kljuce ze obdelanih clankov (znotraj history_days). Vrne mnozico kljucev."""
+    if not HISTORY_FILE.exists():
+        return set()
     try:
-        with open(p, "r", encoding="utf-8") as f:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
             hist = json.load(f)
     except Exception as e:
         print(f"[spomin] napaka pri branju ({e}) -- zacnem prazno.",
               file=sys.stderr)
-        return set(), []
+        return set()
     cutoff = dt.date.today() - dt.timedelta(days=cfg["history_days"])
-    kept = []
+    kept = set()
     for h in hist:
         try:
             if dt.date.fromisoformat(h["date"]) >= cutoff:
-                kept.append(h)
+                kept.add(h["key"])
         except (KeyError, ValueError):
             continue
-    return {h["key"] for h in kept}, kept
-
-
-def save_seen(cfg: dict, history: list[dict], emitted: list[dict]) -> None:
-    """Doda danes pokazane clanke v zgodovino in shrani."""
-    today = dt.date.today().isoformat()
-    history.extend({"key": dedup_key(a), "date": today} for a in emitted)
-    with open(cfg["history_file"], "w", encoding="utf-8") as f:
-        json.dump(history, f, ensure_ascii=False, indent=0)
+    return kept
 
 
 # --------------------------------------------------------------------------- #
@@ -389,26 +439,27 @@ def save_seen(cfg: dict, history: list[dict], emitted: list[dict]) -> None:
 def main():
     ap = argparse.ArgumentParser(description="Korak 1: scraping + coarse filter")
     ap.add_argument("--config", default="Data/config.yaml")
-    ap.add_argument("--days", type=int)
-    ap.add_argument("--max", type=int)
-    ap.add_argument("--email")
+    ap.add_argument("--email", help="prepise email iz configa (NCBI etiketa)")
     ap.add_argument("--out", default=None, help="izhodna JSONL datoteka")
     args = ap.parse_args()
 
+    # Nastavljivi parametri IZKLJUCNO iz configa; --email je edini CLI prepis (identiteta).
     cfg = load_config(args.config)
-    if args.days:
-        cfg["days_back"] = args.days
-    if args.max:
-        cfg["max_candidates"] = args.max
     if args.email:
         cfg["email"] = args.email
 
-    if cfg["email"] == "youremail@example.com":
-        print("[opozorilo] nastavi svoj email (--email ali v config.yaml) -- "
+    if not cfg.get("email") or "youremail@" in cfg["email"]:
+        print("[opozorilo] nastavi svoj email (v config.yaml ali --email) -- "
               "NCBI to pricakuje.", file=sys.stderr)
 
+    # domenski podatki iz yaml-ov (skripta sama ne nosi kljucnih besed / revij)
+    cfg["topics"] = load_search_topics()
+    cfg["_journal_pairs"] = load_journal_bonus()
+    print(f"[config] {len(cfg['topics'])} kategorij v poizvedbi, "
+          f"{len(cfg['_journal_pairs'])} revij v tier-listi.")
+
     print(f"== Zajem zadnjih {cfg['days_back']} dni ==")
-    seen_keys, history = load_seen(cfg)
+    seen_keys = load_seen(cfg)
     print(f"[spomin] {len(seen_keys)} clankov v zgodovini (zadnjih "
           f"{cfg['history_days']} dni) -- teh ne ponavljam.")
 
@@ -425,13 +476,14 @@ def main():
     unique.sort(key=lambda a: a["coarse_score"], reverse=True)
     top = unique[: cfg["max_candidates"]]
 
-    out_path = args.out or f"Data/candidates_{dt.date.today().isoformat()}.jsonl"
+    out_path = args.out or f"Data/Temp/candidates_{dt.date.today().isoformat()}.jsonl"
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         for a in top:
             a.pop("_pub_date", None)  # interno polje, ven iz outputa
             f.write(json.dumps(a, ensure_ascii=False) + "\n")
 
-    save_seen(cfg, history, top)  # zabelezi danes pokazane v spomin
+    # V seen_history NE pisemo -- to naredi korak [2] za izbranih 30.
 
     print(f"\n== Zapisano {len(top)} unikatnih kandidatov -> {out_path} ==")
     if len(top) < cfg["max_candidates"]:

@@ -1,26 +1,32 @@
 #!/usr/bin/env python3
 """
-0_run_science_digest.py  --  Orkestracija celotnega pipeline-a (korak 0 -> 4).
+0_run_science_digest.py  --  Orkestracija celotnega pipeline-a (korak [0] -> [6]).
 
 Sekvenčno požene vse korake in med njimi uskladi vmesne datoteke:
 
-  [0] harvest_feedback.py     poberi ocene iz prejšnjih digestov -> nudge preferenc
+  [0] harvest_feedback.py     poberi ocene -> nudge preferenc (kategorialni + embedding)
   [1] 1_search_articles.py    scraping + coarse filter -> candidates_DATE.jsonl
-  [2] 2_rate_articles.py      Sonnet vektorske ocene   -> rated_DATE.jsonl   (LLM)
-  [3] 3_article_selection.py  MRSD ranking             -> selected_DATE.json
-  [4] 4_synthesize_digest.py  Sonnet sinteza + vault   -> News_digest_vault/  (LLM)
+  [2] 2_embed_filter.py       SPECTER2 embed + top 30  -> shortlist_DATE.jsonl
+  [3] 3_rate_articles.py      Sonnet vektorske ocene   -> rated_DATE.jsonl     (LLM)
+  [4] 4_article_selection.py  RMSD izbor top N         -> selected_DATE.json
+  [5] 5_synthesize_digest.py  Sonnet sinteza + vault   -> News_digest_vault/   (LLM)
+  [6] 6_cleanup.py            shown_embeddings + spomin + (opc.) mail + cleanup
 
 Vmesne datoteke se poimenujejo po datumu in eksplicitno podajo naslednjemu koraku,
 zato ni tveganja za neujemanje datumov (npr. run čez polnoč).
 
-Koraka [2] in [4] trošita kredite -> rabita ANTHROPIC_API_KEY.
+  - Korak [2] rabi SPECTER2 model (lokalno, prvič ~440 MB) + preference_embedding.json
+    (`python Pipeline/embedding.py --bootstrap`). Ne troši kreditov.
+  - Koraka [3] in [5] trošita kredite -> rabita ANTHROPIC_API_KEY.
+  - Pozeni z Python iz conda env `science_digest` (torch/transformers za korak [2]).
 
 Zagon:
     set ANTHROPIC_API_KEY=sk-...
-    python 0_run_science_digest.py --email tvoj@email.com
-    python 0_run_science_digest.py --top 8 --days 7
+    python Pipeline/0_run_science_digest.py --email tvoj@email.com
+    python Pipeline/0_run_science_digest.py --top 8
+    (dnevi/kvote se nastavljajo v Data/config.yaml, ne prek CLI)
 
-Odvisnosti: kar rabijo posamezni koraki (requests, pyyaml, anthropic).
+Odvisnosti: kar rabijo posamezni koraki (requests, pyyaml, anthropic, torch/transformers).
 """
 
 import argparse
@@ -40,6 +46,39 @@ PROJECT_ROOT = SCRIPTS_DIR.parent                    # koren projekta
 
 def script(name: str) -> str:
     return str(SCRIPTS_DIR / name)
+
+
+# Koraki [2]/[3]/[5] rabijo conda okolje `science_digest` (numpy/torch/anthropic).
+# Ker `conda` ni nujno na PATH, orkestrator SAM najde ta interpreter in se z njim
+# ponovno zazene -- tako `python Pipeline/0_run_science_digest.py` deluje iz
+# kateregakoli Pythona (npr. sistemskega), koraki pa vseeno dobijo pravo okolje.
+ENV_NAME = "science_digest"
+
+
+def _find_env_python() -> Path | None:
+    home = Path(os.environ.get("USERPROFILE") or Path.home())
+    for base in ("anaconda3", "miniconda3", "miniforge3", "Anaconda3", "Miniconda3"):
+        cand = home / base / "envs" / ENV_NAME / "python.exe"
+        if cand.exists():
+            return cand
+    return None
+
+
+def ensure_env() -> None:
+    """Ce ne tecemo ze v okolju `science_digest`, se ponovno zazeni z njegovim Pythonom."""
+    if os.environ.get("_SD_ENV_OK"):           # ze preklopljeni -> brez zanke
+        return
+    target = _find_env_python()
+    if target is None:                         # okolja ne najdem -> pusti naprej
+        return
+    if Path(sys.executable).resolve() == target.resolve():
+        os.environ["_SD_ENV_OK"] = "1"         # ze pravi interpreter
+        return
+    print(f"[env] preklapljam na conda okolje '{ENV_NAME}': {target}")
+    env = {**os.environ, "_SD_ENV_OK": "1"}
+    rc = subprocess.run([str(target), str(Path(__file__).resolve()), *sys.argv[1:]],
+                        env=env).returncode
+    sys.exit(rc)
 
 
 class _Tee:
@@ -87,18 +126,19 @@ def count_jsonl(path: Path) -> int:
 
 
 def main():
+    ensure_env()   # najprej poskrbi, da tecemo v okolju science_digest (sicer re-exec)
+
     ap = argparse.ArgumentParser(description="Orkestracija Science Digest pipeline-a.")
-    ap.add_argument("--email", help="NCBI kontaktni email (za PubMed E-utilities).")
-    ap.add_argument("--days", type=int, help="Okno zajema v dneh (privzeto iz configa).")
-    ap.add_argument("--max", type=int, help="Št. kandidatov iz scrapinga (privzeto 25).")
+    ap.add_argument("--email", help="NCBI kontaktni email (za PubMed E-utilities); "
+                    "prepise email iz Data/config.yaml.")
     ap.add_argument("--top", type=int, default=10, help="Koliko člankov v digest (privzeto 10).")
     ap.add_argument("--skip-feedback", action="store_true",
                     help="Preskoči korak [0] (harvest feedback).")
     ap.add_argument("--send-mail", action="store_true",
-                    help="V koraku [5] pošlji digest po e-pošti (Gmail SMTP; "
+                    help="V koraku [6] pošlji digest po e-pošti (Gmail SMTP; "
                          "rabi GMAIL_APP_PASSWORD + Data/mailing_list.yaml).")
     ap.add_argument("--no-cleanup", action="store_true",
-                    help="V koraku [5] NE briši vmesnih datotek (candidates/rated/selected).")
+                    help="V koraku [6] NE briši vmesnih datotek v Data/Temp.")
     args = ap.parse_args()
 
     py = sys.executable
@@ -116,12 +156,13 @@ def main():
     sys.stderr = _Tee(sys.__stderr__, logf)
     print(f"[debug] izpis se shranjuje v {log_path}")
 
-    # Vmesne datoteke (kandidati/ocene/izbor) so tudi podatki -> v Data/.
-    data_dir = base / "Data"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    candidates = data_dir / f"candidates_{date}.jsonl"
-    rated = data_dir / f"rated_{date}.jsonl"
-    selected = data_dir / f"selected_{date}.json"
+    # Vmesne (dnevne, po runu izbrisane) datoteke gredo v Data/Temp/, ne v Data/.
+    temp_dir = base / "Data" / "Temp"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    candidates = temp_dir / f"candidates_{date}.jsonl"
+    shortlist = temp_dir / f"shortlist_{date}.jsonl"
+    rated = temp_dir / f"rated_{date}.jsonl"
+    selected = temp_dir / f"selected_{date}.json"
 
     print(f"Science Digest pipeline  |  datum {date}  |  mapa {base}")
 
@@ -136,50 +177,57 @@ def main():
     cmd1 = [py, script("1_search_articles.py"), "--out", str(candidates)]
     if args.email:
         cmd1 += ["--email", args.email]
-    if args.days:
-        cmd1 += ["--days", str(args.days)]
-    if args.max:
-        cmd1 += ["--max", str(args.max)]
     step("[1] SCRAPING  (kandidati)", cmd1, base)
 
     n = count_jsonl(candidates)
     if n == 0:
         sys.exit("\n[USTAVLJENO] Scraping ni vrnil nobenega kandidata "
-                 "(razširi okno --days ali ključne besede v config.yaml).")
+                 "(razširi days_back ali search_terms v config.yaml/categories.yaml).")
     print(f"\n[1] {n} kandidatov -> {candidates.name}")
 
-    # --- Preveri API ključ pred plačljivima korakoma [2] in [4] ------------ #
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        sys.exit("\n[USTAVLJENO] Ni ANTHROPIC_API_KEY -- koraka [2] rating in [4] "
-                 "sinteza rabita kredite.\n   Nastavi:  set ANTHROPIC_API_KEY=sk-...\n"
-                 f"   Kandidati so shranjeni v {candidates.name}.")
-
-    # --- [2] Rating (LLM) -------------------------------------------------- #
-    step("[2] RATING  (Sonnet vektorske ocene)",
-         [py, script("2_rate_articles.py"), "--in", str(candidates), "--out", str(rated)],
+    # --- [2] Embedding recall (zastonj; SPECTER2 lokalno) ------------------- #
+    step("[2] EMBED + FILTER  (SPECTER2 recall -> top 30)",
+         [py, script("2_embed_filter.py"), "--in", str(candidates), "--out", str(shortlist)],
          base)
 
-    # --- [3] Ranking (zastonj) -- bere JSONL iz [2], zapiše JSON za [4] ----- #
-    step(f"[3] RANKING  (MRSD, top {args.top})",
-         [py, script("3_article_selection.py"), str(rated), "--top", str(args.top),
+    m = count_jsonl(shortlist)
+    if m == 0:
+        sys.exit("\n[USTAVLJENO] Embedding recall ni vrnil nobenega članka "
+                 "(preveri preference_embedding.json -- morda rabi --bootstrap).")
+    print(f"\n[2] {m} člankov na ožjem seznamu -> {shortlist.name}")
+
+    # --- Preveri API ključ pred plačljivima korakoma [3] in [5] ------------ #
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        sys.exit("\n[USTAVLJENO] Ni ANTHROPIC_API_KEY -- koraka [3] rating in [5] "
+                 "sinteza rabita kredite.\n   Nastavi:  set ANTHROPIC_API_KEY=sk-...\n"
+                 f"   Ožji seznam je shranjen v {shortlist.name}.")
+
+    # --- [3] Rating (LLM) -- bere shortlist iz [2] ------------------------- #
+    step("[3] RATING  (Sonnet vektorske ocene)",
+         [py, script("3_rate_articles.py"), "--in", str(shortlist), "--out", str(rated)],
+         base)
+
+    # --- [4] Finalni izbor (zastonj) -- RMSD, bere JSONL iz [3], JSON za [5] - #
+    step(f"[4] FINALNI IZBOR  (RMSD, top {args.top})",
+         [py, script("4_article_selection.py"), str(rated), "--top", str(args.top),
           "--out", str(selected)], base)
 
-    # --- [4] Sinteza + vault (LLM) ----------------------------------------- #
-    step("[4] SINTEZA + VAULT  (Sonnet)",
-         [py, script("4_synthesize_digest.py"), "--in", str(selected)],
+    # --- [5] Sinteza + vault (LLM) ----------------------------------------- #
+    step("[5] SINTEZA + VAULT  (Sonnet)",
+         [py, script("5_synthesize_digest.py"), "--in", str(selected)],
          base)
 
     digest = base / "News_digest_vault" / f"{date}-digest.md"
 
-    # --- [5] Cleanup (+ opc. mail) -- obreže spomin, pobriše vmesne datoteke - #
+    # --- [6] Cleanup (+ opc. mail) -- shown_embeddings, spomin, cleanup ----- #
     #     Ne sme ustaviti pipeline-a: digest je že zapisan (required=False).
-    cmd5 = [py, script("5_cleanup.py"), "--date", date]
+    cmd6 = [py, script("6_cleanup.py"), "--date", date]
     if args.send_mail:
-        cmd5.append("--send-mail")
+        cmd6.append("--send-mail")
     if args.no_cleanup:
-        cmd5.append("--no-cleanup")
-    step("[5] CLEANUP  (obreži spomin, pobriši vmesne datoteke, opc. mail)",
-         cmd5, base, required=False)
+        cmd6.append("--no-cleanup")
+    step("[6] CLEANUP  (shown_embeddings, obreži spomin, opc. mail, pobriši Temp)",
+         cmd6, base, required=False)
 
     print(f"\n{'=' * 70}")
     print(f"== GOTOVO. Digest zapisan v {digest}")

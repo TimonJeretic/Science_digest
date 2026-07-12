@@ -1,0 +1,231 @@
+# EDINI vir resnice za kategorije. Vse komponente na enem mestu:
+#   definicija    -> gre v Sonnetov rating prompt (korak 2) in v embedding bootstrap
+#   search_terms  -> PubMed poizvedba v koraku 1 (OR cez search_terms POZITIVNIH kategorij)
+#
+# Struktura:
+#   <ime>:
+#     definicija: >- <jedrnat opis; koncaj z "NI:" klavzulo (kaj sem NE spada)>
+#     search_terms: [<fraza>, <fraza>, ...]   # dobesedno v "<fraza>"[Title/Abstract]
+#
+# Imena morajo biti IDENTICNA kljucem v preferences.yaml.
+# search_terms: krajse fraze (2-3 besede) so boljse od enojnih generickih besed
+# ("cell", "biology" polovijo pol PubMeda). Coarse filter samo siroko zajame; fino
+# relevanco naredi embedding (korak 2), zato ni treba biti izcrpen.
+
+# --- Genomika / genetika (razdeljeno) ---
+
+genomics:
+  definicija: >-
+    Genomika (neklinicni fokus): sekvenciranje in sestavljanje genomov,
+    strukturna in funkcijska genomika, genomske variante in organizacija genoma.
+    NI: populacijska statistika (population_statistical_genetics), regulacija
+    izrazanja (gene_regulation_epigenetics), niti klinicna interpretacija variant.
+  search_terms: [genomics, genome sequencing, genome assembly, functional genomics,
+    structural variant, reference genome]
+
+population_statistical_genetics:
+  definicija: >-
+    Populacijska in statisticna genetika: GWAS, kvantitativna genetika,
+    dednost, genetske asociacije, selekcijski signali, statisticni modeli
+    variacije v populacijah.
+    NI: sekvenciranje/sestavljanje genoma (genomics) niti mehanizmi regulacije genov.
+  search_terms: [genome-wide association, population genetics, quantitative genetics,
+    heritability, statistical genetics, polygenic score]
+
+gene_regulation_epigenetics:
+  definicija: >-
+    Regulacija genov in (neklinicna) epigenetika: transkripcijska regulacija,
+    kromatinska struktura, metilacija DNA, histonske modifikacije, nekodirajoca
+    RNA, mehanizmi izrazanja genov.
+    NI: epigenetika pri boleznih (clinical_medical_genetics) niti signalne
+    kaskade v citoplazmi (cell_signaling).
+  search_terms: [gene regulation, transcriptional regulation, chromatin, DNA methylation,
+    histone modification, non-coding RNA]
+
+clinical_medical_genetics:
+  definicija: >-
+    Klinicna in medicinska genetika: povezava varianta-bolezen, genetska
+    diagnostika, dedne bolezni, genetsko svetovanje, farmakogenomika ter
+    epigenetika pri boleznih (metilacija, imprinting) v klinicnem kontekstu.
+    NI: neklinicna genomika/regulacija (genomics, gene_regulation_epigenetics)
+    niti splosne klinicne raziskave brez genetike (medicine_clinical_research).
+  search_terms: [medical genetics, hereditary disease, genetic diagnosis, pharmacogenomics,
+    variant pathogenicity, disease epigenetics]
+
+# --- Molekularna biologija / biokemija (razdeljeno) ---
+
+protein_enzyme_biochemistry:
+  definicija: >-
+    Biokemija proteinov in encimov: odnos struktura-funkcija, encimski
+    mehanizmi in kinetika, proteinske interakcije, posttranslacijske modifikacije.
+    NI: 3D dolocanje strukture (structural_biology), fizikalno modeliranje
+    (biophysics) niti presnovne poti kot celota (metabolism_pathways).
+  search_terms: [protein function, enzyme mechanism, enzyme kinetics, protein interaction,
+    post-translational modification, biochemistry]
+
+metabolism_pathways:
+  definicija: >-
+    Presnova in metabolne poti: biokemijske poti, metabolni fluks,
+    metabolomika, presnovna regulacija in metaboliti.
+    NI: mehanizem posameznega encima (protein_enzyme_biochemistry) niti
+    presnovno zdravje/staranje na organizemski ravni (health_aging_longevity).
+  search_terms: [metabolic pathway, metabolism, metabolomics, metabolic flux,
+    metabolite, metabolic regulation]
+
+cell_signaling:
+  definicija: >-
+    Celicna signalizacija in molekularni mehanizmi: signalne poti, receptorji,
+    znotrajcelicno prenasanje signalov, regulacija celicnih procesov.
+    NI: transkripcijska regulacija v jedru (gene_regulation_epigenetics) niti
+    imunska signalizacija kot tema imunologije (immunology_microbiome).
+  search_terms: [cell signaling, signal transduction, signaling pathway, receptor signaling,
+    molecular mechanism]
+
+# --- Racunske metode (razdeljeno) ---
+
+bioinformatics_algorithms:
+  definicija: >-
+    Bioinformaticni algoritmi in orodja: poravnave in sestavljanje sekvenc,
+    algoritmi za strukture, programska orodja, podatkovne baze, metode za
+    napovedovanje (metodoloski fokus).
+    NI: uporaba obstojecih pipelineov na podatkih (omics_data_analysis) niti
+    ML-model kot rezultat (ml_ai_methods, ai_for_biology).
+  search_terms: [bioinformatics, sequence alignment, computational biology, algorithm,
+    software tool, sequence analysis]
+
+omics_data_analysis:
+  definicija: >-
+    Analiza omics podatkov: analiticni pipelines, statisticna obdelava
+    velikih bioloskih podatkov (transkriptomika, genomika, proteomika),
+    integracija in interpretacija omics.
+    NI: razvoj novega algoritma/orodja (bioinformatics_algorithms) niti
+    enocelicne/prostorske metode kot take (single_cell_transcriptomics, spatial_omics).
+  search_terms: [omics data analysis, computational pipeline, RNA-seq analysis, multi-omics,
+    data integration, differential expression]
+
+# --- Strojno ucenje / AI (razdeljeno) ---
+
+ml_ai_methods:
+  definicija: >-
+    Strojno ucenje in umetna inteligenca (metode, tudi izven biologije):
+    modeli, arhitekture, algoritmi ucenja, temeljni in generativni modeli,
+    veliki jezikovni modeli.
+    NI: uporaba ML na bioloskih problemih (ai_for_biology) niti klasicni
+    bioinformaticni algoritmi brez ucenja (bioinformatics_algorithms).
+  search_terms: [machine learning, deep learning, neural network, artificial intelligence,
+    foundation model, large language model]
+
+ai_for_biology:
+  definicija: >-
+    Uporaba AI/ML v biologiji: napovedovanje struktur proteinov, generativno
+    nacrtovanje bioloskih molekul, ML za genomiko/drug design, bioloski
+    temeljni modeli.
+    NI: metodoloski razvoj ML brez bioloske uporabe (ml_ai_methods) niti
+    eksperimentalno dolocanje struktur (structural_biology).
+  search_terms: [protein structure prediction, generative biology, AlphaFold, machine learning genomics,
+    AI drug design, biological foundation model]
+
+# --- Enocelicne / prostorske metode (razdeljeno) ---
+
+single_cell_transcriptomics:
+  definicija: >-
+    Enocelicne metode: single-cell sekvenciranje (scRNA-seq), enocelicna
+    transkriptomika/proteomika, celicna heterogenost in celicni tipi.
+    NI: prostorsko locljive metode (spatial_omics) niti bulk omics analiza
+    (omics_data_analysis).
+  search_terms: [single-cell, scRNA-seq, single-cell transcriptomics, single-cell proteomics,
+    cell type, cellular heterogeneity]
+
+spatial_omics:
+  definicija: >-
+    Prostorska omika: prostorska (spatial) transkriptomika in proteomika,
+    prostorska organizacija tkiva, celicni atlasi in prostorsko kartiranje izrazanja.
+    NI: enocelicne metode brez prostorske komponente (single_cell_transcriptomics).
+  search_terms: [spatial transcriptomics, spatial omics, spatial proteomics, cell atlas,
+    tissue architecture, spatial mapping]
+
+# --- Strukturna biologija / biofizika (razdeljeno) ---
+
+structural_biology:
+  definicija: >-
+    Strukturna biologija: eksperimentalno dolocanje 3D struktur (krio-EM,
+    rentgenska kristalografija, NMR), zvijanje proteinov, struktura
+    makromolekularnih kompleksov.
+    NI: racunska napoved struktur z AI (ai_for_biology) niti dinamika/fizikalne
+    meritve (biophysics).
+  search_terms: [structural biology, cryo-EM, protein crystallography, protein folding,
+    protein structure, macromolecular structure]
+
+biophysics:
+  definicija: >-
+    Biofizika: molekularna dinamika, biofizikalne meritve in modeliranje,
+    energetika in mehanika biomolekul, enomolekulske metode.
+    NI: staticno dolocanje 3D strukture (structural_biology) niti biokemija
+    encimske kinetike (protein_enzyme_biochemistry).
+  search_terms: [biophysics, molecular dynamics, single-molecule, biomolecular simulation,
+    protein dynamics, force spectroscopy]
+
+# --- Nespremenjene kategorije ---
+
+cancer_oncology:
+  definicija: >-
+    Rak in onkologija: tumorska biologija, onkogeni in tumor-supresorji,
+    mikrookolje tumorja, terapije in diagnostika raka.
+    NI: splosne klinicne raziskave nerakastih bolezni (medicine_clinical_research)
+    niti odkrivanje ucinkovin brez rakastega fokusa (drug_discovery_pharmacology).
+  search_terms: [cancer biology, oncology, tumor microenvironment, oncogene,
+    cancer therapy]
+
+evolutionary_biology:
+  definicija: >-
+    Evolucijska biologija: filogenetika, naravna selekcija, primerjalna in
+    populacijska genomika, izvor in razvoj lastnosti.
+    NI: znotraj-populacijska statistika za GWAS (population_statistical_genetics)
+    brez evolucijskega vprasanja.
+  search_terms: [evolutionary biology, phylogenetics, natural selection, comparative genomics,
+    molecular evolution]
+
+medicine_clinical_research:
+  definicija: >-
+    Medicina in klinicne raziskave (sirse od genetike): klinicna preskusanja,
+    terapevtiki, patofiziologija bolezni, zdravljenje in izidi pri bolnikih.
+    NI: klinicna genetika (clinical_medical_genetics), onkologija (cancer_oncology)
+    niti bazicna molekularna biologija brez pacienta.
+  search_terms: [clinical trial, disease pathophysiology, patient outcomes, therapeutic efficacy,
+    clinical study]
+
+health_aging_longevity:
+  definicija: >-
+    Zdravje, staranje in dolgozivost: mehanizmi staranja, presnovno zdravje,
+    preventiva, intervencije za podaljsanje zdravih let (senescenca, kaloricna omejitev).
+    NI: biokemija posameznih metabolnih poti (metabolism_pathways) niti klinicno
+    zdravljenje specificne bolezni (medicine_clinical_research).
+  search_terms: [aging, longevity, cellular senescence, healthspan, metabolic health,
+    caloric restriction]
+
+lab_methods_techniques:
+  definicija: >-
+    Laboratorijske metode in tehnike: urejanje genoma (CRISPR), nove sekvencne
+    platforme, razvoj testov/assayev, eksperimentalni protokoli in instrumentacija.
+    NI: racunske metode/pipelines (bioinformatics_algorithms, omics_data_analysis)
+    niti bioloski rezultat, dobljen z metodo.
+  search_terms: [CRISPR, genome editing, sequencing platform, assay development,
+    experimental protocol]
+
+drug_discovery_pharmacology:
+  definicija: >-
+    Odkrivanje zdravil in farmakologija: identifikacija tarc, nacrtovanje in
+    optimizacija ucinkovin, mehanizmi delovanja, farmakodinamika in farmakokinetika.
+    NI: klinicna preskusanja koncne ucinkovine (medicine_clinical_research) niti
+    generativno AI-nacrtovanje molekul (ai_for_biology).
+  search_terms: [drug discovery, pharmacology, drug target, lead optimization,
+    pharmacokinetics]
+
+immunology_microbiome:
+  definicija: >-
+    Imunologija in mikrobiom: imunski sistem in imunski odziv, imunoterapija,
+    cepiva, mikrobiom, mikrobiologija in interakcije gostitelj-patogen.
+    NI: splosna celicna signalizacija (cell_signaling) niti onkoloska imunoterapija
+    kot tema raka (cancer_oncology).
+  search_terms: [immunology, immune response, immunotherapy, vaccine,
+    microbiome, host-pathogen interaction]

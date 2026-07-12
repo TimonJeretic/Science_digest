@@ -1,0 +1,29 @@
+# ✍️ OBVEZNO -- kopiraj v Data/config.yaml in izpolni. EDINI vir nastavljivih
+# parametrov (dnevi, kvote, email...); skripte ne nosijo privzetkov.
+
+# --- korak [1] scraping ---
+email: youremail@gmail.com          # za NCBI E-utilities (obvezno vljudnostno)
+ncbi_api_key: ""                    # opcijsko: visja rate-limit kvota (10 namesto 3 req/s)
+days_back: 14                       # okno 2 tedna (starejsim se "druga sansa")
+max_candidates: 400                 # velik bazen za lokalni embedding recall
+retmax: 500                         # max PMID iz PubMeda pred filtri/dedup
+history_days: 30                    # koliko dni nazaj si zapomni pokazane clanke
+
+# Search-termini NISO tu -- so 'search_terms' pozitivnih kategorij v categories.yaml.
+# Revije (tie-breaker bonus) so v journals.yaml. Poti do yaml-ov so konstante v skriptah.
+
+# --- korak [2] embedding recall ---
+embedding:                          # 🆕
+  model: allenai/specter2_base      # baza (SciBERT)
+  adapter: allenai/specter2         # proximity adapter (za sorodnost clankov)
+  device: cpu                       # 400 abstraktov/teden je na CPU trivialno
+  cache: Data/embedding_cache.jsonl # cache po DOI (ne racunaj dvakrat)
+shortlist_size: 30                  # 🆕 embedding: 400 -> 30 (gre na Sonnet rating)
+
+# --- korak [4] finalni izbor ---
+top_n: 10                           # koliko clankov v digest
+selection_metric: rmsd              # 🆕 rmsd | dot  (glej pogovor; ti izbral rmsd)
+mmr_lambda: 1.0                     # 🆕 1.0 = cist exploit (brez diverzitete); <1 doda MMR
+
+# --- spomin / history ---
+history_max: 200                    # koraki [1]/[6]: obrezi seen_history na zadnjih N

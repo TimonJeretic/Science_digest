@@ -1,0 +1,33 @@
+# PREDLOGA -- kopiraj v preferences.yaml in prilagodi utezi svojim interesom.
+# Ploska preslikava:  <tema>: <vrednost>   (float, clamp +-10).
+#
+# Imena tem morajo biti IDENTICNA kljucem v categories.yaml (definicije + search_terms
+# so tam). Vrednosti so ZACETNA semena -- update_preferences.py jih naprej uci iz feedbacka.
+#
+# Predznak steje:
+#   > 0  zelim (in gre v PubMed poizvedbo koraka 1)
+#   = 0  nevtralno (ne gre v poizvedbo)
+#   < 0  averzija (ne gre v poizvedbo; kategorialni rating jo kaznuje)
+
+genomics: 8.0
+bioinformatics_algorithms: 8.0
+omics_data_analysis: 8.0
+ai_for_biology: 8.0
+population_statistical_genetics: 7.0
+gene_regulation_epigenetics: 7.0
+protein_enzyme_biochemistry: 7.0
+cell_signaling: 6.0
+metabolism_pathways: 5.0
+ml_ai_methods: 6.0
+single_cell_transcriptomics: 6.0
+spatial_omics: 5.0
+evolutionary_biology: 4.0
+lab_methods_techniques: 4.0
+health_aging_longevity: 3.0
+structural_biology: 3.0
+clinical_medical_genetics: 3.0
+biophysics: 3.0
+immunology_microbiome: 2.0
+cancer_oncology: 2.0
+drug_discovery_pharmacology: 1.0
+medicine_clinical_research: -2.0

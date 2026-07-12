@@ -1,26 +1,29 @@
 #!/usr/bin/env python3
 """
-harvest_feedback.py  --  Korak 0: poberi ocene iz prejsnjih digestov -> nudge preference.
+harvest_feedback.py  --  Korak [0]: poberi ocene iz prejsnjih digestov -> nudge preference.
 
-Tece na ZACETKU pipelina (PRED 2_rate_articles.py), da rating uporabi ze posodobljene
-preference. Poisce vault digeste, iz vsakega izlusci (Vektor, Ocena) po clankih,
-sestavi feedback in poklice update_preferences.py (paralelna seja). Ze obdelane
-digeste preskoci (state fajl), da isti feedback ne uci dvakrat.
+Tece na ZACETKU pipelina (PRED [1] scraping), da rating uporabi ze posodobljene
+preference. Poisce vault digeste, iz vsakega izlusci (Vektor, Ocena, DOI/key) po
+clankih, sestavi feedback in poklice update_preferences.py (paralelna seja). Ze
+obdelane digeste preskoci (state fajl), da isti feedback ne uci dvakrat.
 
-Format clanka v vaultu (glej 4_synthesize_digest.py -> render_article):
+Vsak zapis nosi tudi 'key' (DOI/naslov) -- update_preferences po njem poveze clanek
+z njegovim embeddingom (shown_embeddings.json) za embedding nudge.
+
+Format clanka v vaultu (glej 5_synthesize_digest.py -> render_article):
     ### N. Naslov
     *avtorji · vir · datum*
-    **Vektor:** `template1: 5 · template2: 3 · ...`
+    **Vektor:** `genomics_genetics: 5 · machine_learning_ai: 3 · ...`
     **Ocena (−10..10):** 7          <- prazno = clanek preskocen
     <abstract>
-    ...
+    [DOI: 10.xxxx/yyy](https://doi.org/10.xxxx/yyy)  ·  [vir](url)
 
 Vhod:   News_digest_vault/*-digest.md
 Stanje: feedback_state.json    (seznam ze obdelanih digestov -- idempotenca)
-Ucinek: posodobi preferences.yaml (prek update_preferences.py)
+Ucinek: posodobi preferences.yaml IN preference_embedding.json (prek update_preferences.py)
 
-Zagon:  python harvest_feedback.py
-Odvisnosti: samo standardna knjiznica (update_preferences.py sam rabi pyyaml).
+Zagon:  python Pipeline/harvest_feedback.py
+Odvisnosti: samo standardna knjiznica (update_preferences.py rabi pyyaml + numpy/embedding).
 """
 
 import glob
@@ -48,6 +51,8 @@ VEKTOR_RE = re.compile(r"\*\*Vektor:\*\*\s*`?([^`\n]+?)`?\s*$", re.M)
 # '**Ocena (...):** 7'  -- stevilka mora biti v ISTI vrstici ([ \t], NE \s):
 # sicer bi prazna ocena pobrala prvo stevilko iz abstrakta spodaj (npr. "16S rRNA...").
 OCENA_RE = re.compile(r"\*\*Ocena[^*]*\*\*[ \t]*([+\-−]?\d+(?:[.,]\d+)?)")
+# '[DOI: 10.xxxx/yyy](...)'  -- za 'key' (join s shown_embeddings v embedding nudge-u)
+DOI_RE = re.compile(r"\[DOI:\s*([^\]\s]+)", re.I)
 
 
 # --------------------------------------------------------------------------- #
@@ -92,8 +97,26 @@ def parse_rating(raw: str) -> float:
     return max(-RATING_CLAMP, min(RATING_CLAMP, r))
 
 
+def _norm_title(t: str) -> str:
+    """Kot embedding.article_key -- za key, ko clanek nima DOI."""
+    return re.sub(r"[^a-z0-9]", "", (t or "").lower())
+
+
+def article_key(block: str) -> str:
+    """Kljuc clanka za join s shown_embeddings: DOI (lower), sicer 'title:'+naslov.
+
+    Naslov = prva vrstica bloka (blok se zacne tik za '### N. '). Isti kljuc kot
+    ga zapiseta korak [2]/[6] (embedding.article_key).
+    """
+    m = DOI_RE.search(block)
+    if m:
+        return m.group(1).strip().lower()
+    title = block.splitlines()[0].strip() if block.strip() else ""
+    return "title:" + _norm_title(title)
+
+
 def parse_digest(text: str) -> list[dict]:
-    """Vrne [{'vector':..,'rating':..}, ...] za OCENJENE clanke (prazna ocena = izpust)."""
+    """Vrne [{'vector':..,'rating':..,'key':..}, ...] za OCENJENE clanke (prazna ocena = izpust)."""
     feedback = []
     for block in ARTICLE_RE.split(text)[1:]:      # [0] = pred prvim clankom
         oc = OCENA_RE.search(block)
@@ -105,7 +128,8 @@ def parse_digest(text: str) -> list[dict]:
         vector = parse_vector(vm.group(1))
         if not vector:
             continue
-        feedback.append({"vector": vector, "rating": parse_rating(oc.group(1))})
+        feedback.append({"vector": vector, "rating": parse_rating(oc.group(1)),
+                         "key": article_key(block)})
     return feedback
 
 

@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """
-5_cleanup.py  --  Zaključni korak pipeline-a (teče po sintezi [4]).
+6_cleanup.py  --  Zaključni korak pipeline-a (teče po sintezi [5]).
 
-Tri naloge (vse neodvisne, nobena ne sme ustaviti pipeline-a):
+Naloge (vse neodvisne, nobena ne sme ustaviti pipeline-a):
 
-  [A] SPOMIN     obreže Data/seen_history.json na zadnjih --max-history (privzeto 200)
-                 zapisov. Zapisovanje NOVIH pokazanih člankov opravi že korak [1]
-                 (vseh ~25 kandidatov); tukaj le odvržemo najstarejše ("rolling window").
-  [B] MAIL       opcijsko (--send-mail): pošlje digest .md kot prilogo prek Gmaila
+  [A] SHOWN      iz selected_DATE.json (final 10) zapiše embeddinge v
+                 Data/shown_embeddings.json -- substrat učenja: korak [0] jih po
+                 ključu (DOI/naslov) poveže z Ocenami in nudge-a preference_embedding.
+                 Obreže na zadnjih --max-shown zapisov.
+  [B] SPOMIN     obreže Data/seen_history.json na zadnjih --max-history (privzeto 200).
+                 Nove pokazane (30) zapiše že korak [2]; tu le odvržemo najstarejše.
+  [C] MAIL       opcijsko (--send-mail): pošlje digest .md kot prilogo prek Gmaila
                  (SMTP + App Password). Prejemniki v Data/mailing_list.yaml,
                  geslo v okoljski spremenljivki GMAIL_APP_PASSWORD.
-  [C] CLEANUP    pobriše dnevne vmesne datoteke candidates_/rated_/selected_ (razen --no-cleanup),
-                 da se ne nabirajo.
+  [D] CLEANUP    pobriše VSE datoteke v Data/Temp/ (razen --no-cleanup).
 
-Vrstni red: [A] spomin -> [B] mail -> [C] cleanup. (Cleanup je nazadnje, ker mail
-bere digest iz vaulta, spomin pa kandidatov ne rabi -- te je korak [1] že zabeležil.)
+Vrstni red: [A] shown -> [B] spomin -> [C] mail -> [D] cleanup. (Cleanup je zadnji,
+ker [A] bere selected_ iz Temp in [C] mail bere digest iz vaulta.)
 
 Gmail App Password (enkratna nastavitev):
   1) na Google računu vklopi 2-Step Verification,
@@ -22,14 +24,15 @@ Gmail App Password (enkratna nastavitev):
   3) nastavi:  set GMAIL_APP_PASSWORD=xxxxxxxxxxxxxxxx   (NE v git!)
 
 Zagon (samostojno):
-    python Pipeline/5_cleanup.py --date 2026-07-06
-    python Pipeline/5_cleanup.py --date 2026-07-06 --send-mail
+    python Pipeline/6_cleanup.py --date 2026-07-06
+    python Pipeline/6_cleanup.py --date 2026-07-06 --send-mail
 """
 
 import argparse
 import datetime as dt
 import json
 import os
+import re
 import smtplib
 import ssl
 import sys
@@ -43,15 +46,76 @@ except ImportError:
 
 # Skripta teče iz korena projekta (cwd), stanje bere/piše relativno na cwd.
 DATA_DIR = Path("Data")
+TEMP_DIR = DATA_DIR / "Temp"
 VAULT_DIR = Path("News_digest_vault")
 SEEN_FILE = DATA_DIR / "seen_history.json"
+SHOWN_FILE = DATA_DIR / "shown_embeddings.json"
 MAILING_FILE = DATA_DIR / "mailing_list.yaml"
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465  # SSL
 
 
 # --------------------------------------------------------------------------- #
-#  [A] Spomin: obreži na zadnjih N zapisov (rolling window)
+#  [A] Shown embeddings: zabeleži embeddinge final-10 (substrat učenja koraka [0])
+# --------------------------------------------------------------------------- #
+def _norm_title(t: str) -> str:
+    """Kot embedding.article_key / 1_search_articles.normalize_title (isti ključ)."""
+    return re.sub(r"[^a-z0-9]", "", (t or "").lower())
+
+
+def article_key(a: dict) -> str:
+    """DOI (lower), sicer 'title:'+normaliziran naslov -- isto kot drugod v pipelinu."""
+    doi = (a.get("doi") or "").strip().lower()
+    return doi if doi else "title:" + _norm_title(a.get("title"))
+
+
+def record_shown_embeddings(date: str, max_shown: int) -> None:
+    """Iz selected_DATE.json vzame final-10 in njihove embeddinge doda v shown_embeddings.json.
+
+    Ključ = article_key (DOI/naslov). Korak [0] po tem ključu poveže Oceno iz vaulta z
+    embeddingom in nudge-a preference_embedding. Obreže na zadnjih max_shown (rolling okno).
+    """
+    sel = TEMP_DIR / f"selected_{date}.json"
+    if not sel.exists():
+        print(f"[shown] {sel.name} ne obstaja -- nič za zabeležiti.")
+        return
+    try:
+        arts = json.load(open(sel, encoding="utf-8"))
+    except Exception as e:
+        print(f"[shown] napaka pri branju {sel.name} ({e}) -- preskočim.", file=sys.stderr)
+        return
+
+    shown: dict = {}
+    if SHOWN_FILE.exists():
+        try:
+            shown = json.load(open(SHOWN_FILE, encoding="utf-8"))
+        except Exception as e:
+            print(f"[shown] napaka pri branju {SHOWN_FILE.name} ({e}) -- začnem prazno.",
+                  file=sys.stderr)
+            shown = {}
+    if not isinstance(shown, dict):
+        shown = {}
+
+    added, skipped = 0, 0
+    for a in arts:
+        emb = a.get("embedding")
+        if not isinstance(emb, list) or not emb:
+            skipped += 1                       # brez embeddinga -> ne moremo se uciti iz njega
+            continue
+        shown[article_key(a)] = {"embedding": emb, "date": date}
+        added += 1
+
+    if len(shown) > max_shown:                 # rolling okno: obdrži najnovejših N
+        shown = dict(list(shown.items())[-max_shown:])
+
+    SHOWN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    json.dump(shown, open(SHOWN_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
+    note = f" ({skipped} brez embeddinga)" if skipped else ""
+    print(f"[shown] +{added} embeddingov{note} -> {SHOWN_FILE.name} (skupaj {len(shown)}).")
+
+
+# --------------------------------------------------------------------------- #
+#  [B] Spomin: obreži na zadnjih N zapisov (rolling window)
 # --------------------------------------------------------------------------- #
 def trim_seen(max_history: int) -> None:
     if not SEEN_FILE.exists():
@@ -78,7 +142,7 @@ def trim_seen(max_history: int) -> None:
 
 
 # --------------------------------------------------------------------------- #
-#  [B] Mail: pošlji digest .md prek Gmaila (SMTP + App Password)
+#  [C] Mail: pošlji digest .md prek Gmaila (SMTP + App Password)
 # --------------------------------------------------------------------------- #
 def load_mailing() -> dict:
     if not MAILING_FILE.exists():
@@ -143,55 +207,60 @@ def send_digest(date: str) -> None:
 
 
 # --------------------------------------------------------------------------- #
-#  [C] Cleanup: pobriši dnevne vmesne datoteke
+#  [D] Cleanup: pobriši VSE vmesne datoteke v Data/Temp/
 # --------------------------------------------------------------------------- #
-def cleanup_intermediates(date: str) -> None:
-    targets = [
-        DATA_DIR / f"candidates_{date}.jsonl",
-        DATA_DIR / f"rated_{date}.jsonl",
-        DATA_DIR / f"selected_{date}.json",
-    ]
+def cleanup_temp() -> None:
+    """Pobriši vse datoteke v Data/Temp/ (candidates_/shortlist_/rated_/selected_ + ostanki).
+
+    Temp je izključno efemeren -- vse trajno stanje je ze zapisano (shown_embeddings,
+    seen_history, preference_*). Zato pobrisemo cel folder (tudi ostanke propadlih runov).
+    """
+    if not TEMP_DIR.exists():
+        print(f"[cleanup] {TEMP_DIR} ne obstaja -- nič za brisati.")
+        return
     removed = 0
-    for p in targets:
-        if p.exists():
+    for p in sorted(TEMP_DIR.glob("*")):
+        if p.is_file():
             try:
                 p.unlink()
-                print(f"[cleanup] izbrisano {p.name}")
                 removed += 1
             except Exception as e:
                 print(f"[cleanup] ne morem izbrisati {p.name}: {e}", file=sys.stderr)
-        else:
-            print(f"[cleanup] {p.name} ne obstaja (preskočim).")
-    print(f"[cleanup] izbrisanih {removed} datotek.")
+    print(f"[cleanup] izbrisanih {removed} datotek iz {TEMP_DIR}.")
 
 
 # --------------------------------------------------------------------------- #
 #  Main
 # --------------------------------------------------------------------------- #
 def main():
-    ap = argparse.ArgumentParser(description="Korak 5: obreži spomin + (opc.) mail + cleanup.")
+    ap = argparse.ArgumentParser(description="Korak [6]: shown + spomin + (opc.) mail + cleanup.")
     ap.add_argument("--date", default=dt.date.today().isoformat(),
                     help="Datum runa (YYYY-MM-DD). Privzeto danes.")
     ap.add_argument("--max-history", type=int, default=200,
                     help="Koliko zadnjih zapisov obdrži seen_history.json (privzeto 200).")
+    ap.add_argument("--max-shown", type=int, default=200,
+                    help="Koliko zadnjih zapisov obdrži shown_embeddings.json (privzeto 200).")
     ap.add_argument("--send-mail", action="store_true",
                     help="Pošlji digest .md kot prilogo prek Gmaila.")
     ap.add_argument("--no-cleanup", action="store_true",
-                    help="Ne briši vmesnih datotek candidates/rated/selected.")
+                    help="Ne briši datotek v Data/Temp.")
     args = ap.parse_args()
 
-    print(f"== [5] Cleanup  |  datum {args.date} ==")
+    print(f"== [6] Cleanup  |  datum {args.date} ==")
 
-    # [A] spomin
+    # [A] shown embeddings (PRED cleanupom -- bere selected_ iz Temp)
+    record_shown_embeddings(args.date, args.max_shown)
+
+    # [B] spomin
     trim_seen(args.max_history)
 
-    # [B] mail (opcijsko)
+    # [C] mail (opcijsko)
     if args.send_mail:
         send_digest(args.date)
 
-    # [C] cleanup (zadnji, da mail še dobi vault; spomin kandidatov ne rabi)
+    # [D] cleanup (zadnji: [A] shown in [C] mail sta ze prebrala svoje vhode)
     if not args.no_cleanup:
-        cleanup_intermediates(args.date)
+        cleanup_temp()
     else:
         print("[cleanup] preskočeno (--no-cleanup).")
 

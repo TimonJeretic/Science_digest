@@ -3,7 +3,7 @@
 
 Vhod: seznam člankov, vsak = objekt z metapodatki + polje "vector":
     [ {"title": "...", "abstract": "...", "vector": {"CRISPR": 1, "ML": 3, ...}}, ... ]
-  Sprejme JSON seznam ALI JSONL (ena vrstica = en članek) -- 2_rate_articles.py
+  Sprejme JSON seznam ALI JSONL (ena vrstica = en članek) -- 3_rate_articles.py
   zapiše JSONL, zato je vhod tu tolerantno prebran v obeh oblikah.
 Stanje: preferences.yaml (ploska preslikava {tema: vrednost}).
 
@@ -15,8 +15,8 @@ in preferenčnim vektorjem, čez UNIJO tem (manjkajoča tema šteje 0):
 Manjši MRSD = boljše ujemanje. Vrne top M člankov (urejeno naraščajoče),
 vsakemu doda polje "mrsd".
 
-Uporaba:  python 3_article_selection.py rated.jsonl --top 10 --out selected.json
-          python 3_article_selection.py rated.json  --top 10 > selected.json
+Uporaba:  python Pipeline/4_article_selection.py rated.jsonl --top 10 --out selected.json
+          python Pipeline/4_article_selection.py rated.json  --top 10 > selected.json
 """
 import argparse
 import json
@@ -36,7 +36,7 @@ def load_articles(path):
     stripped = text.lstrip()
     if stripped.startswith("["):
         return json.loads(text)
-    # JSONL fallback (izhod 2_rate_articles.py)
+    # JSONL fallback (izhod 3_rate_articles.py)
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 

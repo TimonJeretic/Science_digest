@@ -1,8 +1,6 @@
 # Science Digest
 
-Avtomatiziran znanstveni digest: vsakih ~7 dni pregleda novice zadnjih 7 dni na izbranih področjih, izbere ~10 najbolj relevantnih člankov glede na uporabnikove preference in v Obsidian vault zapiše en dokument (celostna sinteza + abstracti dobesedno). Sistem se uči iz feedbacka.
-
-> **Status:** Jedro deluje, posamično verižno preverjeno. Orkestrator `Pipeline/0_run_science_digest.py` (0→1→2→3→4) obstaja. Ostaja le še: prvi **živ** run LLM korakov [2]+[4] (rabita `ANTHROPIC_API_KEY` + kredite) in po želji Windows Task Scheduler.
+Avtomatiziran znanstveni digest: vsakih ~7 dni pregleda novice zadnjih 14 dni na izbranih področjih, izbere ~10 najbolj relevantnih člankov glede na uporabnikove preference in v Obsidian vault zapiše en dokument (celostna sinteza + abstracti dobesedno). Sistem se uči iz feedbacka.
 
 ## Uporabnik / kontekst
 - Študent biokemije. Interesi: comp genetics, genetika, bioinformatika, mol. biologija/biokemija, AI/ML (+ ostalo — vseh 14 kategorij v `Data/categories.yaml`).
@@ -10,59 +8,70 @@ Avtomatiziran znanstveni digest: vsakih ~7 dni pregleda novice zadnjih 7 dni na 
 - **Cilj = (a) selekcija (ranking po preferencah) + (b) celostna sinteza čez izbor.** NE obnova posameznega članka. Abstracti gredo v vault dobesedno; dodana vrednost je izbor + sinteza.
 
 ## Organizacija
-- `Pipeline/` — vse skripte (oštevilčene `0_`–`5_` + `harvest_feedback.py`, `update_preferences.py`).
-- `Data/` — vse stanje + vmesne datoteke (yaml/json; `candidates_/rated_/selected_*`).
+- `Pipeline/` — vse skripte (`0_`–`6_`, `embedding.py`, `harvest_feedback.py`, `update_preferences.py`).
+- `Data/` — trajno stanje (yaml/json). `Data/Temp/` — dnevne vmesne datoteke (`candidates_/shortlist_/rated_/selected_*`), korak [6] jih pobriše.
+- `Data_example/` — `*.example.yaml` predloge (`categories`, `preferences`, `mailing_list`, `config`, `journals`) brez osebnih vrednosti; kopiraj v `Data/` in izpolni. JE v gitu (v nasprotju z `Data/`).
 - `News_digest_vault/` — Obsidian vault (digesti).
-- **Skripte poganjaj iz korena projekta.** Skripte se med sabo kličejo po absolutni poti (`__file__`), stanje pa berejo/pišejo v `Data/` relativno na cwd.
+- **Skripte poganjaj iz korena projekta.** Med sabo se kličejo po absolutni poti (`__file__`), stanje pa berejo/pišejo v `Data/` relativno na cwd.
+- **Po vsakem večjem tasku VEDNO posodobi `CLAUDE.md` (arhitektura + odločitve)** Neskladje med kodo in tema datotekama je bug.
 
 ## Arhitektura
 
-Vsak članek nosi **vektor ocen** (0..10 po kategorijah); uporabnik nosi **preferenčni vektor** (−10..10). Ujemanje (MRSD razdalja) = relevantnost. Feedback nudge-a preference proti vektorjem všečnih člankov.
+Dvostopenjska relevantnost: **(1) embedding recall** — SPECTER2 embedding članka vs. uporabnikov **preferenčni embedding** (centroid všečkov) izbere ~30 od ~400; **(2) kategorialni rating** — vsak članek nosi **vektor ocen** (0..10 po 14 kategorijah), uporabnik **preferenčni vektor** (−10..10), ujemanje (RMSD razdalja) izbere top ~10. Feedback nudge-a **oba** preferenčna objekta proti všečkom (embedding le pozitivno; kategorialni tudi averzije).
 
 ```
-[0] HARVEST FEEDBACK  (harvest_feedback.py, brez LLM)   ── prebere Ocene iz prejšnjega digesta → nudge preferences.yaml
-[1] SCRAPING          (1_search_articles.py, brez LLM)  ── top 25 unikatnih kandidatov + metapodatki
-[2] RATING            (Sonnet, 2_rate_articles.py)       ── vsakemu vektor ocen 0..10 po kategorijah (en API klic)
-[3] RANKING           (3_article_selection.py, brez LLM) ── MRSD članek↔preference → top ~10
-[4] SINTEZA + VAULT    (Sonnet, 4_synthesize_digest.py)  ── 500–800 besed sinteze + abstracti/DOI dobesedno (Python) → vault
-[5] CLEANUP           (5_cleanup.py, brez LLM)          ── obreže seen_history na 200, pobriše vmesne datoteke, opc. mail digesta
+[0] HARVEST FEEDBACK  (harvest_feedback.py, brez LLM) ── Ocene iz prejšnjih digestov → nudge preferences.yaml + preference_embedding.json
+[1] SCRAPING+COARSE   (1_search_articles.py, brez LLM) ── PubMed+bioRxiv, 14 dni; širok coarse filter → ~400 kandidatov. seen_history samo BERE
+[2] EMBED+FILTER      (2_embed_filter.py, brez LLM)   ── SPECTER2 embedding vseh (cache) → cosine vs preference_embedding → top 30; ZAPIŠE 30 v seen_history
+[3] RATING            (3_rate_articles.py, Sonnet)    ── vektor 0..10 po 14 kategorijah za 30 (en klic)
+[4] FINALNI IZBOR     (4_article_selection.py, brez LLM) ── RMSD članek↔preference → top ~10
+[5] SINTEZA + VAULT   (5_synthesize_digest.py, Sonnet) ── personaliziran pregled + povezovalni blurbi; abstracti/DOI dobesedno (Python) → vault
+[6] CLEANUP           (6_cleanup.py, brez LLM)        ── 10 → shown_embeddings, obreže seen_history, opc. mail, pobriše Temp
 [branje] uporabnik v Obsidianu vpiše `Ocena:` k člankom → pobere korak [0] naslednjič
 ```
+Orkestrator **`0_run_science_digest.py`** požene [0]→[6] po vrsti; vmesne datoteke poimenuje po datumu in eksplicitno podaja naprej. Sam poišče `science_digest` python in se re-exec-a z njim.
 
 **Ključne odločitve (zakaj tako):**
 - **Sinteza = Sonnet, iz abstraktov (ne Opus, ne full-text).** Sonnet zadošča; full-text je večinoma za paywallom (prosti le bioRxiv + PMC OA) in dražji — abstract nosi ~80–90 % potrebnega.
-- **Abstracti se v vault izpišejo programsko** iz JSON → Sonnet jih na izhodu ne vidi → 0 tokenov. Troši le vhod (10 abstraktov) + izhod (sinteza).
-- **Feedback živi v vaultu, pobran samodejno na začetku runa** (korak 0, pred ratingom, da rating uporabi že posodobljene preference). Idempotenca prek `feedback_state.json`.
+- **Abstracti se v vault izpišejo programsko** iz JSON → Sonnet jih na izhodu ne vidi → 0 tokenov. Troši le vhod (10 abstraktov) + izhod (pregled + kratki blurbi).
+- **Sinteza je personalizirana:** korak [5] v prompt vbrizga `preferences.yaml` (uteži, vklj. negativne = averzija) + definicije iz `categories.yaml`, prebrane ob vsakem runu — spremembe utežev takoj učinkujejo.
+- **Feedback živi v vaultu, pobran samodejno na začetku runa** (korak [0], pred ratingom, da rating uporabi že posodobljene preference). Idempotenca prek `feedback_state.json`.
 
 **State fajli (trajni, vsi v `Data/`):**
-- `categories.yaml` — `{ime: definicija}` za 14 kategorij; definicije gredo v rating prompt. Imena morajo biti identična ključem v `preferences.yaml`.
-- `preferences.yaml` — preferenčni vektor: ploska mapa `{kategorija: utež}` (float, clamp ±10). Uči ga `update_preferences.py`.
-- `seen_history.json` — spomin pokazanih člankov (zadnjih ~30 dni), da se ne ponavljajo. Piše ga korak [1] (vseh ~25), korak [5] ga obreže na zadnjih 200 (rolling window).
-- `mailing_list.yaml` — pošiljatelj (`sender`, tvoj Gmail) + `recipients` za korak [5] `--send-mail`. **App password NI tu** — v env `GMAIL_APP_PASSWORD`.
+- `categories.yaml` — **edini vir domenskih podatkov**: `{ime: {definicija, search_terms}}`. `definicija` → rating/embedding prompt; `search_terms` → PubMed poizvedba (korak [1]). Imena identična ključem v `preferences.yaml`. **Rezerviran ključ `Case_studies`** (few-shot primeri z `naslov/abstract/vector`) → v korak [3] kot few-shot. Porabniki preskočijo ne-kategorije (entry brez `definicija`).
+- `preferences.yaml` — **kategorialni** preferenčni vektor: ploska mapa `{kategorija: utež}` (float, clamp ±10; >0 gre tudi v poizvedbo, <0 averzija). Uči ga `update_preferences.py`.
+- `preference_embedding.json` — **embedding** preferenca (768-dim centroid všečkov, SPECTER2). Bootstrap: `python Pipeline/embedding.py --bootstrap`; korak [0] uči le pozitivno (`max(0,rating)`).
+- `embedding_cache.jsonl` — cache embeddingov po DOI/naslovu, rolling okno zadnjih 1000. Piše korak [2].
+- `seen_history.json` — spomin **obdelanih** člankov (30 na run, ~30 dni). **Piše ga korak [2]** (izbranih 30); korak [1] samo bere; korak [6] obreže. (Ne-izbrani kandidati dobijo drugo šanso v 14-dnevnem oknu.)
+- `shown_embeddings.json` — `{ključ: {embedding, date}}` za 10 prikazanih (substrat učenja embedding preference). Piše korak [6] (iz `selected_`), bere korak [0] (join po DOI/naslov).
+- `journals.yaml` — tier-lista revij + `bonus:` mapa (tie-breaker v coarse score, korak [1]).
+- `mailing_list.yaml` — `sender` (tvoj Gmail) + `recipients`. **App password NI tu** — v env `GMAIL_APP_PASSWORD`.
 - `feedback_state.json` — obdelani digesti (idempotenca feedbacka).
-- `config.yaml` — *opcijsko*; prepiše privzetke v `1_search_articles.py` (teme/keywords, `days_back`, `max_candidates`, `email`, `ncbi_api_key`, `history_*`).
+- `config.yaml` — nastavljivi parametri (`days_back`, `max_candidates`, `retmax`, `shortlist_size`, `top_n`, `email`, `ncbi_api_key`, `history_*`, embedding). Search-termini so v `categories.yaml`, revije v `journals.yaml`.
 
-**Git:** cel `Data/` je gitignoriran (`Data/*`) razen predlog `*.example.yaml` (`categories`, `preferences`, `mailing_list`). Pravi fajli (vključno z `categories.yaml`) so lokalni; ob kloniranju kopiraj primerke. Debug logi (`Debug/debug_YYYY-MM-DD.txt`) so tudi skriti.
+**Git:** cel `Data/` je gitignoriran (tudi `Data/Temp/`). Predloge so v `Data_example/` (JE v gitu). Ob kloniranju kopiraj iz `Data_example/`. Debug logi (`Debug/debug_*.txt`) so skriti.
 
-## Koraki (status + zagon)
+## Koraki (podrobnosti + zagon)
 
-**[0] `harvest_feedback.py`** ✅ deluje (Python+regex). Glob `News_digest_vault/*-digest.md`, iz vsakega parsira `**Vektor:**` (→ A[t]) in `**Ocena (−10..10):**` (→ r, clamp ±10; prazna = preskoči), sestavi `Data/feedback.json` → `update_preferences.py` (absolutna pot). Zabeleži obdelane v `Data/feedback_state.json`. — `python Pipeline/harvest_feedback.py`
+**[0] `harvest_feedback.py`** — Glob `News_digest_vault/*-digest.md`, iz vsakega parsira `**Vektor:**` (→ A[t]), `**Ocena (−10..10):**` (→ r, clamp ±10; prazna = preskoči) in `[DOI: …]` (→ `key`), sestavi `Data/feedback.json` → `update_preferences.py`. Ta uči **oba** objekta: `nudge_categorical` (preferences.yaml, vse ocene) + `nudge_embedding` (preference_embedding.json, le r>0, join po `key` s `shown_embeddings.json`; best-effort). Idempotenca prek `feedback_state.json`. — `python Pipeline/harvest_feedback.py`
 
-**[1] `1_search_articles.py`** ✅ deluje, smoke-testirano na živih API-jih. Viri: PubMed (E-utilities, zajame tudi Nature prek MEDLINE) + bioRxiv. Coarse filter brez LLM (odvrže brez-abstrakta/errata/off-topic; `score = naslov*3 + abstract*1 + recency`). Dedup po DOI/naslovu znotraj runa + med runi prek `Data/seen_history.json`. Izhod: `Data/candidates_YYYY-MM-DD.jsonl`. — `python Pipeline/1_search_articles.py --email tvoj@email.com` (dep: `requests`, opc. `pyyaml`)
+**[1] `1_search_articles.py`** — PubMed (E-utilities, zajame tudi Nature prek MEDLINE) + bioRxiv, okno 14 dni. Coarse filter **namenoma širok** (fino relevanco naredi [2]): `score = naslov_hits*3 + abstract_hits + recency + journal_bonus`. Ključne besede = `search_terms` **pozitivnih** kategorij; revije = `journals.yaml` (longest-match bonus). `seen_history` samo **bere**. Izhod: `Data/Temp/candidates_DATE.jsonl` (~400). — `python Pipeline/1_search_articles.py --email tvoj@email.com` (dep: `requests`, `pyyaml`)
 
-**[2] `2_rate_articles.py`** ⚠️ napisano in syntax-preverjeno, **še ne v živo z LLM**. `claude-sonnet-5`, JSON schema, `thinking=disabled`, **en klic** za vseh 25. Kategorije + definicije bere iz `Data/categories.yaml`, imena iz `Data/preferences.yaml` (abecedni red ključev). Skala 0..10 (članek nima negativnih; negativnost pripada preferencam). Izhod: `Data/rated_YYYY-MM-DD.jsonl` = članek + `vector: {kategorija: 0..10}`. — `set ANTHROPIC_API_KEY=…` → `python Pipeline/2_rate_articles.py` (dep: `anthropic`, `pyyaml`)
+**[2] `2_embed_filter.py`** — SPECTER2 (`allenai/specter2_base` + proximity adapter) embedda vseh ~400 (cache), cosine vs `preference_embedding.json` → **top 30** (`shortlist_size`). Izbranim pripne `embedding`+`embedding_score`, zapiše `shortlist_DATE.jsonl`, **teh 30 doda v `seen_history`** (edini pisec). Skupni modul: `embedding.py`. — `python Pipeline/2_embed_filter.py` (env `science_digest`; dep: torch/transformers/adapters/numpy/pyyaml)
 
-**[3] `3_article_selection.py`** ✅ deluje (čista matematika). `MRSD = sqrt(mean_t((A[t]−P[t])²))` čez unijo tem (manjkajoča = 0); manjši = boljše. Izbere top M (privzeto 10), doda `mrsd`. — `python Pipeline/3_article_selection.py Data/rated_*.jsonl --top 10` (dep: `pyyaml`)
+**[3] `3_rate_articles.py`** ⚠️ napisano+syntax-preverjeno, **še ne v živo z LLM**. Vhod `shortlist_DATE.jsonl` (30). `claude-sonnet-5`, `json_schema`, `thinking=disabled`, **en klic** prek `messages.stream` + `get_final_message()` (`max_tokens=16000`) za vseh 30. V prompt gre **celotna** vsebina `categories.yaml` na kategorijo dobesedno; imena/vrstni red iz `preferences.yaml` (abecedni ključi). Skala 0..10. Izhod: `rated_DATE.jsonl` = članek + `vector: {kategorija: 0..10}` (+ ohranjen `embedding`). — `set ANTHROPIC_API_KEY=…` → `python Pipeline/3_rate_articles.py` (dep: `anthropic`, `pyyaml`)
 
-**[4] `4_synthesize_digest.py`** ⚠️ napisano in syntax-preverjeno, **še ne v živo z LLM**. Sonnet (en klic, `thinking=adaptive`, effort low) prebere naslove+abstracte (≤2000 zn.) → 500–800 besed celostne sinteze. Preostanek dokumenta (naslov, meta, **viden Vektor**, prazna **Ocena**, cel abstract, DOI/vir) sestavi **Python** (0 tokenov). Vault: `News_digest_vault/YYYY-MM-DD-digest.md`. — `set ANTHROPIC_API_KEY=…` → `python Pipeline/4_synthesize_digest.py --in Data/selected_YYYY-MM-DD.json` (dep: `anthropic`)
+**[4] `4_article_selection.py`** — čista matematika. `RMSD = sqrt(mean_t((A[t]−P[t])²))` čez unijo tem (manjkajoča = 0); manjši = boljše. Izbere top M (CLI `--top`, privzeto 10), doda polje `mrsd`. Bere JSONL ali JSON. (Config `selection_metric`/`mmr_lambda` še NISO vezani na kodo.) Izhod: `selected_DATE.json`. — `python Pipeline/4_article_selection.py Data/Temp/rated_*.jsonl --top 10 --out Data/Temp/selected_DATE.json` (dep: `pyyaml`)
 
-**[5] `5_cleanup.py`** ✅ deluje (Python, brez LLM). Teče na koncu (orkestrator `required=False`, da ne pade digest). Tri neodvisne naloge: (A) **spomin** — obreže `Data/seen_history.json` na zadnjih `--max-history` (privzeto 200) zapisov; novo zapisovanje opravi korak [1], tu le odvržemo najstarejše; (B) **mail** — opc. `--send-mail`: pošlje `News_digest_vault/DATE-digest.md` kot prilogo prek Gmail SMTP (`smtplib`, App Password iz env `GMAIL_APP_PASSWORD`, prejemniki iz `Data/mailing_list.yaml`); brez gesla graciozno preskoči; (C) **cleanup** — pobriše `candidates_/rated_/selected_DATE` (razen `--no-cleanup`). — `python Pipeline/5_cleanup.py --date YYYY-MM-DD [--send-mail]` (dep: `pyyaml` za mail). Orkestrator ga sproži samodejno; zastavici `--send-mail`/`--no-cleanup` se preneseta iz `0_run_science_digest.py`.
+**[5] `5_synthesize_digest.py`** ⚠️ napisano+syntax-preverjeno (pure-Python del offline testiran), **še ne v živo z LLM**. Sonnet (en klic prek `messages.stream` + `get_final_message()`, `thinking=disabled`, `json_schema`, `max_tokens=16000`) prebere naslove+abstracte (≤2000 zn.) + per-članek vektor → `{pregled, clanki:[{st, povezava}]}`: personaliziran pregled 500–800 besed + 2 povezovalna stavka na članek. Prompt vključuje bralčeve preference. Preostanek dokumenta (naslov, meta, **viden Vektor**, prazna **Ocena**, blurb kot blockquote, cel abstract, DOI/vir) sestavi **Python** (0 tokenov). Vault: `News_digest_vault/DATE-digest.md`. — `set ANTHROPIC_API_KEY=…` → `python Pipeline/5_synthesize_digest.py --in Data/Temp/selected_DATE.json` (dep: `anthropic`, `pyyaml`)
 
-**Debug log** ✅ — orkestrator vedno (Tee, sproti) podvoji celoten izpis v `Debug/debug_YYYY-MM-DD.txt` (preživi tudi padec sredi runa).
+**[6] `6_cleanup.py`** — teče na koncu (orkestrator `required=False`). (A) **shown_embeddings** — iz `selected_DATE.json` zapiše embeddinge final-10 v `shown_embeddings.json` (substrat učenja [0]), rolling okno `--max-shown`; (B) **spomin** — obreže `seen_history.json` na `--max-history` (privzeto 200); (C) **mail** — opc. `--send-mail` prek Gmail SMTP (App Password iz env, prejemniki iz `mailing_list.yaml`; brez gesla graciozno preskoči); (D) **cleanup** — pobriše VSE datoteke v `Data/Temp/` (razen `--no-cleanup`). — `python Pipeline/6_cleanup.py --date YYYY-MM-DD [--send-mail]`
 
-**Learning nudge — `update_preferences.py`** ✅ deluje. `P[t] += α·(r/10)·(A[t]−P[t])`, α=0.1, clamp ±10. Vhod: seznam `{"vector": A, "rating": r}`, r∈[−10,10]. (Opomba: ker množi z `(A−P)`, negativna ocena potiska P *stran* od A — dislike članka z nizkim A[t] to kategorijo rahlo dvigne.)
+**Debug log** — orkestrator vedno (Tee, sproti) podvoji celoten izpis v `Debug/debug_DATE.txt` (preživi tudi padec sredi runa).
 
-**Struktura vault dokumenta** (`Vektor:` in `Ocena:` sta strojno berljivi za korak 0):
+**Learning nudge — `update_preferences.py`** — `P[t] += α·(r/10)·(A[t]−P[t])`, α=0.1, clamp ±10. (Opomba: ker množi z `(A−P)`, negativna ocena potiska P *stran* od A — dislike članka z nizkim A[t] to kategorijo rahlo dvigne.)
+
+**Struktura vault dokumenta** (`Vektor:` in `Ocena:` sta strojno berljivi za korak [0]):
 ```
 # Science Digest — YYYY-MM-DD
 ## Pregled
@@ -73,13 +82,15 @@ Vsak članek nosi **vektor ocen** (0..10 po kategorijah); uporabnik nosi **prefe
 *avtorji · vir · datum*
 **Vektor:** `genomics_genetics: 8 · machine_learning_ai: 5 · …`   ← viden
 **Ocena (−10..10):**                                              ← PRAZNO; uporabnik izpolni med branjem
+> <2 stavka: kako se članek vklopi v big picture / relevanca za preference>   ← Sonnet blurb
 <cel abstract>
 [DOI: …](https://doi.org/…)  ·  [vir](url)
 ```
 
-## Ostane
-- **Živ run** korakov [2] in [4] (ko so krediti): `python Pipeline/0_run_science_digest.py --email …`; preveri kakovost ocen in sinteze.
-- **Kadenca:** poveži `0_run_science_digest.py` z Windows Task Schedulerjem (7-dnevno; cwd = koren projekta) ali cloud scheduled routine.
-- **Opcijsko:** deep-dive full-text (bioRxiv/PMC OA) na top 2–3; per-članek "zakaj je tu" povedek nad abstraktom.
+## Zagon celote
 
-_(Orkestrator `0_run_science_digest.py` že obstaja; `3_article_selection.py` že tolerantno bere JSONL ali JSON, tako da je JSONL↔JSON prehod urejen.)_
+```
+set ANTHROPIC_API_KEY=sk-...
+python Pipeline/0_run_science_digest.py --email tvoj@email.com [--top 10] [--send-mail] [--no-cleanup] [--skip-feedback]
+```
+Dnevi/kvote se nastavljajo v `Data/config.yaml`, ne prek CLI. Pred prvim runom: `python Pipeline/embedding.py --bootstrap`.

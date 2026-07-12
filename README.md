@@ -30,7 +30,7 @@ Science digest/
 │   ├── seen_history.json         spomin pokazanih člankov (brez ponavljanja)
 │   ├── feedback_state.json       obdelani digesti (idempotenca)
 │   ├── config.yaml               (opcijsko) teme/keywords, days_back …
-│   └── candidates_/rated_/selected_*  vmesne datoteke (imenovane po datumu)
+│   └── Temp/                     candidates_/rated_/selected_* (dnevne, izbrisane po runu)
 ├── News_digest_vault/    Obsidian vault; en digest na run
 ├── README.md
 └── CLAUDE.md
@@ -63,7 +63,7 @@ naslednji run jih pobere in posodobi preference.
 ## Koraki (vrstni red izvajanja)
 
 Orkestrator `0_run_science_digest.py` požene korake 0→4 sekvenčno in med njimi
-uskladi vmesne datoteke (imenovane po datumu, vse v `Data/`):
+uskladi vmesne datoteke (imenovane po datumu, vse v `Data/Temp/`):
 
 ```
 candidates_DATE.jsonl → rated_DATE.jsonl → selected_DATE.json → vault/*.md
@@ -88,21 +88,21 @@ Zajame članke iz **PubMed** (E-utilities; vključno z Nature družino) in
 corrections / errata / off-topic; grobo oceni (`naslov_hits*3 + abstract_hits +
 recency`); deduplicira po DOI/naslovu; izloči že pokazane (spomin
 `Data/seen_history.json`, brez ponavljanja med digesti). Izhod: **top 25
-kandidatov** v `Data/candidates_DATE.jsonl`.
+kandidatov** v `Data/Temp/candidates_DATE.jsonl`.
 
 ### `2_rate_articles.py` — Korak 2: vektorske ocene (LLM, plačljivo)
 En klic Sonneta (`claude-sonnet-5`, structured outputs) oceni vseh 25 kandidatov:
 vsakemu da **vektor ocen 0..10** po kategorijah. Imena kategorij bere iz
 `Data/preferences.yaml`, njihove definicije iz `Data/categories.yaml` (gredo v
 prompt). Članek nima negativnih ocen — negativnost pripada le preferencam. Izhod:
-`Data/rated_DATE.jsonl` (kandidat + polje `vector`).
+`Data/Temp/rated_DATE.jsonl` (kandidat + polje `vector`).
 
 ### `3_article_selection.py` — Korak 3: ranking (zastonj)
 Čista matematika. Za vsak ocenjen članek izračuna **MRSD** (root-mean-square
 deviation) med njegovim vektorjem in preferenčnim vektorjem (unija tem, manjkajoča
 = 0). Manjši MRSD = boljše ujemanje. Vrne **top M** (privzeto 10). Vhod prebere
 tolerantno kot JSON seznam **ali** JSONL (izhod koraka 2 je JSONL). Izhod:
-`Data/selected_DATE.json`.
+`Data/Temp/selected_DATE.json`.
 
 ### `4_synthesize_digest.py` — Korak 4: sinteza + vault (LLM, plačljivo)
 En klic Sonneta (`thinking=adaptive`, effort low) prebere naslove+abstracte izbranih

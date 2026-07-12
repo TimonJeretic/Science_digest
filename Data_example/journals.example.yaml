@@ -1,0 +1,144 @@
+# 🆕 ✍️ PREDLOGA -- TIER LIST revij (kopiraj v Data/journals.yaml).
+#
+# Revije NISO score -- so samo TIE-BREAKER. Fino relevanco naredi embedding
+# (korak [2]); ko sta dva clanka +/- enako relevantna, revija odloci vrstni red.
+# tier1 = najvisji signal, tier5 = najmanj relevantno. Preprinti = nevtralno.
+#
+# Tiranje je kombinacija PRESTIZA in PORAVNANOSTI s tvojimi interesi
+# (comp genetics, genetika, bioinformatika, mol. biologija/biokemija, AI/ML).
+# Zato so cisto klinicne/ozko specialisticne revije nizje, ceprav so prestizne.
+# To je TVOJA kuracija -- premikaj revije med tieri po obcutku.
+#
+# UJEMANJE: po podnizu (case-insensitive) v polju 'journal'/'source' clanka.
+#   POZOR: "Nature" je podniz "Nature Genetics", "Nature Communications" ipd.!
+#   Koda naj uporabi NAJDALJSE ujemanje (longest-match-wins), sicer bi golo
+#   "Nature" pobralo vse Nature-* revije v tier1. Specificna imena so zato locena.
+
+# Tocke, ki jih tier prispeva h coarse_score (korak 1). Skromne glede na
+# keyword+recency del (~0..15), da revija ostane TIE-BREAKER, ne prevlada.
+bonus:
+  tier1: 5
+  tier2: 4
+  tier3: 2
+  tier4: 1
+  tier5: -3
+  preprint: 0
+
+tiers:
+
+  # ── TIER 1 ─────────────────────────────────────────────────────────
+  # Flagship + vrh tvojih core podrocij. Najmocnejsi tie-breaker.
+  tier1:
+    - Nature
+    - Science
+    - Cell
+    - "Nature Genetics"
+    - "Nature Methods"
+    - "Nature Biotechnology"
+    - "Nature Machine Intelligence"
+    - "Nature Reviews Genetics"
+    - "Nature Reviews Molecular Cell Biology"
+    - "Molecular Cell"
+    - "Genome Biology"
+    - "Genome Research"
+    - "Nucleic Acids Research"
+    - "Cell Systems"
+
+  # ── TIER 2 ─────────────────────────────────────────────────────────
+  # Mocne, zelo relevantne podrocne revije + vrhunski pregledi.
+  tier2:
+    - "Nature Communications"
+    - "Proceedings of the National Academy of Sciences"
+    - eLife
+    - Bioinformatics
+    - "Nature Structural & Molecular Biology"
+    - "Nature Chemical Biology"
+    - "Nature Cell Biology"
+    - "Nature Aging"
+    - "The EMBO Journal"
+    - "Molecular Systems Biology"
+    - "Cell Reports"
+    - "Cell Metabolism"
+    - "Cell Chemical Biology"
+    - "PLOS Computational Biology"
+    - "PLOS Genetics"
+    - "PLOS Biology"
+    - "American Journal of Human Genetics"
+    - "Molecular Biology and Evolution"
+    - "Genome Medicine"
+    - "Nature Medicine"
+    - "Trends in Genetics"
+    - "Trends in Biochemical Sciences"
+    - "Annual Review of Biochemistry"
+    - "Annual Review of Genomics and Human Genetics"
+
+  # ── TIER 3 ─────────────────────────────────────────────────────────
+  # Solidne, siroke ali specializirane bioinfo/mol-bio revije.
+  tier3:
+    - "Briefings in Bioinformatics"
+    - "NAR Genomics and Bioinformatics"
+    - "Bioinformatics Advances"
+    - "BMC Genomics"
+    - "BMC Bioinformatics"
+    - "BMC Biology"
+    - GigaScience
+    - "Communications Biology"
+    - "Journal of Molecular Biology"
+    - "Journal of Biological Chemistry"
+    - Biochemistry
+    - "The FEBS Journal"
+    - "Nucleic Acids Research Methods"
+    - Genetics
+    - "Human Molecular Genetics"
+    - "Aging Cell"
+    - Structure
+    - iScience
+    - "npj Genomic Medicine"
+    - "npj Systems Biology and Applications"
+    - "The EMBO Reports"
+
+  # ── TIER 4 ─────────────────────────────────────────────────────────
+  # Obrobno relevantno: prestizne klinicne/splosne + ozka podpodrocja.
+  tier4:
+    - "New England Journal of Medicine"
+    - Lancet
+    - JAMA
+    - "The BMJ"
+    - "Cancer Cell"
+    - "Nature Immunology"
+    - Immunity
+    - "Journal of Clinical Investigation"
+    - "Cell Host & Microbe"
+    - "Scientific Reports"
+    - PeerJ
+    - "G3: Genes, Genomes, Genetics"
+    - "PLOS ONE"
+    - "Molecular Biology of the Cell"
+    - "Nature Reviews Drug Discovery"
+
+  # ── TIER 5 ─────────────────────────────────────────────────────────
+  # Najmanj relevantno: zunaj fokusa (klinicna specialistika, ekologija,
+  # rastline, okolje, psihologija ipd.) ali sibek signal.
+  tier5:
+    - Circulation
+    - Blood
+    - Gastroenterology
+    - "The Plant Cell"
+    - "New Phytologist"
+    - "Molecular Ecology"
+    - Ecology
+    - "Environmental Science & Technology"
+    - "Journal of Clinical Oncology"
+    - Neurology
+    - "Frontiers in ..."          # celotna Frontiers druzina (nizek signal)
+    - "International Journal of ..."
+    - MDPI
+
+  # ── PREPRINTI ──────────────────────────────────────────────────────
+  # Nevtralno -- niso tie-breaker; recency + embedding naredita svoje.
+  preprint:
+    - bioRxiv
+    - medRxiv
+    - arXiv
+    - Preprints
+    - Research Square

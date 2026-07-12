@@ -1,0 +1,3 @@
+{"_comment": "🆕 🤖 Cache embeddingov po kljucu (=dedup_key: doi ali title:...), da jih ne racunamo dvakrat. Ena vrstica = en clanek. Vrstni red = recency: najnovejsi na dnu. embed_articles vsak run prestavi videne clanke na dno in obdrzi le zadnjih MAX_CACHE (1000) vrstic -- rolling okno kot seen_history. Embedding skrajssan za prikaz."}
+{"key": "10.1016/j.celrep.2026.117564", "model": "allenai/specter2_base+proximity", "embedding": [0.0210, -0.0455, 0.0912, "... 768 ..."]}
+{"key": "10.1038/s41467-026-75127-0", "model": "allenai/specter2_base+proximity", "embedding": [-0.0033, 0.0620, 0.0177, "... 768 ..."]}
